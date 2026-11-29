@@ -1,0 +1,114 @@
+-- BEL ticketing schema. Safe to re-run on an empty database.
+create extension if not exists pgcrypto;
+
+-- ─────────────────────────────────────────────────────────────
+-- Catalogue
+-- ─────────────────────────────────────────────────────────────
+create table if not exists events (
+  id          uuid primary key default gen_random_uuid(),
+  slug        text not null unique,
+  title       text not null,
+  venue       text not null,
+  city        text not null,
+  starts_at   timestamptz not null,
+  status      text not null default 'on_sale',   -- draft | on_sale | sold_out | closed
+  hero_image  text,
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists ticket_types (
+  id           uuid primary key default gen_random_uuid(),
+  event_id     uuid not null references events(id) on delete cascade,
+  name         text not null,
+  price_paise  integer not null check (price_paise >= 0),
+  capacity     integer not null check (capacity > 0),
+  sold         integer not null default 0 check (sold >= 0),
+  held         integer not null default 0 check (held >= 0),
+  active       boolean not null default true,
+  sale_start   timestamptz,
+  sale_end     timestamptz,
+  -- Makes seeding idempotent and stops duplicate tiers per event.
+  constraint ticket_types_event_name_unique unique (event_id, name),
+  -- The invariant that makes overselling impossible.
+  constraint ticket_types_never_oversold check (sold + held <= capacity)
+);
+
+create index if not exists ticket_types_event_idx on ticket_types (event_id);
+
+-- ─────────────────────────────────────────────────────────────
+-- Orders (an order starts life as a "hold", then becomes paid/expired)
+-- ─────────────────────────────────────────────────────────────
+create table if not exists orders (
+  id                  uuid primary key default gen_random_uuid(),
+  buyer_name          text not null,
+  buyer_email         text not null,
+  buyer_phone         text not null,
+  amount_paise        integer not null check (amount_paise > 0),
+  status              text not null default 'held'
+                      check (status in ('held','paid','expired','failed','refunded')),
+  hold_expires_at     timestamptz not null,
+  razorpay_order_id   text unique,
+  razorpay_payment_id text,
+  created_at          timestamptz not null default now(),
+  paid_at             timestamptz
+);
+
+create index if not exists orders_status_expiry_idx on orders (status, hold_expires_at);
+create index if not exists orders_email_idx on orders (lower(buyer_email));
+-- Admin order list does ORDER BY created_at DESC LIMIT n.
+create index if not exists orders_created_at_idx on orders (created_at desc);
+
+create table if not exists order_items (
+  order_id        uuid not null references orders(id) on delete cascade,
+  ticket_type_id  uuid not null references ticket_types(id),
+  qty             integer not null check (qty between 1 and 10),
+  unit_price_paise integer not null check (unit_price_paise >= 0),
+  primary key (order_id, ticket_type_id)
+);
+
+create index if not exists order_items_ticket_type_idx on order_items (ticket_type_id);
+
+-- ─────────────────────────────────────────────────────────────
+-- Tickets: one row per human, per unique single-use code
+-- ─────────────────────────────────────────────────────────────
+create table if not exists tickets (
+  id             uuid primary key default gen_random_uuid(),
+  order_id       uuid not null references orders(id) on delete cascade,
+  ticket_type_id uuid not null references ticket_types(id),
+  code           text not null unique,
+  holder_name    text not null,
+  status         text not null default 'valid'
+                 check (status in ('valid','used','void')),
+  used_at        timestamptz,
+  scanned_by     text,
+  created_at     timestamptz not null default now()
+);
+
+create index if not exists tickets_order_idx on tickets (order_id);
+-- Foreign keys are not auto-indexed by Postgres.
+create index if not exists tickets_ticket_type_idx on tickets (ticket_type_id);
+
+-- ─────────────────────────────────────────────────────────────
+-- Webhook idempotency: Razorpay retries, we must not double-issue
+-- ─────────────────────────────────────────────────────────────
+create table if not exists payment_events (
+  id          text primary key,          -- Razorpay event id, e.g. evt_xxx
+  type        text not null,
+  received_at timestamptz not null default now()
+);
+
+-- ─────────────────────────────────────────────────────────────
+-- Admin / audit (scanner + dashboard)
+-- ─────────────────────────────────────────────────────────────
+create table if not exists audit_log (
+  id        bigserial primary key,
+  actor     text not null,
+  action    text not null,
+  entity    text,
+  entity_id text,
+  meta      jsonb,
+  ip        text,
+  at        timestamptz not null default now()
+);
+
+create index if not exists audit_log_at_idx on audit_log (at desc);

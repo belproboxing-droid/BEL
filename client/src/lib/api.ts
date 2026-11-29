@@ -1,0 +1,142 @@
+const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3001'
+
+export interface TicketType {
+  id: string
+  name: string
+  pricePaise: number
+  remaining: number
+  capacity: number
+}
+
+export interface EventDto {
+  id: string
+  slug: string
+  title: string
+  venue: string
+  city: string
+  startsAt: string
+  status: string
+  heroImage: string | null
+  ticketTypes: TicketType[]
+}
+
+export interface CreateOrderInput {
+  name: string
+  email: string
+  phone: string
+  items: { ticketTypeId: string; qty: number }[]
+}
+
+export interface CreateOrderResult {
+  orderId: string
+  razorpayOrderId: string
+  razorpayKeyId: string
+  amountPaise: number
+  currency: 'INR'
+  holdExpiresAt: string
+  prefill: { name: string; email: string; contact: string }
+}
+
+export interface OrderStatus {
+  id: string
+  status: 'held' | 'paid' | 'expired' | 'failed' | 'refunded'
+  amountPaise: number
+  holdExpiresAt: string
+  tickets: { code: string; status: string; ticketUrl: string }[]
+}
+
+class ApiError extends Error {
+  status: number
+  code: string
+  payload: unknown
+
+  constructor(status: number, code: string, payload: unknown) {
+    super(code)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+    this.payload = payload
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_URL}/api${path}`, {
+    ...init,
+    headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
+  })
+  const body: unknown = await response.json().catch(() => null)
+  if (!response.ok) {
+    const code = (body as { error?: string } | null)?.error ?? 'REQUEST_FAILED'
+    throw new ApiError(response.status, code, body)
+  }
+  return body as T
+}
+
+export const api = {
+  getEvents: () => request<EventDto[]>('/events'),
+  getEvent: (slug: string) => request<EventDto>(`/events/${encodeURIComponent(slug)}`),
+
+  createOrder: (input: CreateOrderInput) =>
+    request<CreateOrderResult>('/orders', { method: 'POST', body: JSON.stringify(input) }),
+
+  getOrder: (id: string) => request<OrderStatus>(`/orders/${encodeURIComponent(id)}`),
+
+  getTicket: (code: string) =>
+    request<{
+      code: string
+      status: 'valid' | 'used' | 'void'
+      holderName: string
+      usedAt: string | null
+      ticketType: string
+      event: { title: string; venue: string; city: string; startsAt: string; heroImage: string | null }
+    }>(`/t/${encodeURIComponent(code)}`),
+}
+
+export { ApiError }
+
+/**
+ * Razorpay Checkout loader — no npm package needed.
+ * Usage:
+ *   const order = await api.createOrder({...})
+ *   await openRazorpay(order, () => startPolling(order.orderId))
+ */
+export function openRazorpay(
+  order: CreateOrderResult,
+  onSuccess: () => void,
+  onDismiss: () => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const load = () => {
+      if (!window.Razorpay) return reject(new Error('Razorpay SDK failed to load'))
+      const checkout = new window.Razorpay({
+        key: order.razorpayKeyId,
+        order_id: order.razorpayOrderId,
+        amount: order.amountPaise,
+        currency: order.currency,
+        name: 'Boxing Entertainment League',
+        description: 'Official Event Pass',
+        prefill: order.prefill,
+        theme: { color: '#C5A15A' },
+        // This callback is a UX hint only. The webhook is the source of truth,
+        // so we always hand control back to the server poller.
+        handler: () => onSuccess(),
+        modal: { ondismiss: () => onDismiss() },
+      })
+      checkout.open()
+      resolve()
+    }
+
+    if (window.Razorpay) return load()
+    const script = document.createElement('script')
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js'
+    script.onload = load
+    script.onerror = () => reject(new Error('Could not load Razorpay checkout'))
+    document.body.appendChild(script)
+  })
+}
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => { open: () => void }
+  }
+}
