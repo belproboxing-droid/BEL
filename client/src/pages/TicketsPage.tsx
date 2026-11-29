@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { api, type EventDto, type TicketType } from '../lib/api'
 import grandLaunchFightBg from '../assets/images/grand-launch-fight.png'
 import partyBg from '../assets/images/new-year-party.jpg'
 import trainingBg from '../assets/images/training-sparring.png'
@@ -21,6 +22,8 @@ import trichyBg from '../assets/images/Trichy.webp'
 import salemBg from '../assets/images/Salem.png'
 import kanyakumariBg from '../assets/images/Kanyakumari.webp'
 import coimbatoreBg from '../assets/images/Coimbatore.jpg'
+
+export type Season = 1 | 2
 
 export interface TicketData {
   id: string
@@ -59,375 +62,433 @@ export interface TicketData {
   parentEventId?: string
 }
 
-// ─── 6 Subtickets under Selection Tour (in exact chronological order: Chennai, Coimbatore, Madurai, Trichy, Salem, Kanyakumari) ───
-export const SELECTION_SUBTICKETS: TicketData[] = [
-  {
-    id: 'selection-chennai',
-    name: 'Chennai Selection Tour',
-    city: 'Chennai',
-    franchiseName: 'Chennai Captains',
-    franchiseLogo: chennaiLogo,
-    originalPrice: '₹999',
-    discountPrice: '₹499',
-    badgeLabel: 'SPECIAL OFFER',
-    description: 'Official Selection Trials pass for Chennai Captains franchise scouting bouts.',
-    brand: 'BEL',
-    brandSub: 'BOXING ENTERTAINMENT LEAGUE',
-    badge: 'CHENNAI',
-    eyebrow: 'CITY FRANCHISE SELECTION TRIALS · CHENNAI',
-    title: 'SELECTION TOUR',
-    subtitle: 'Chennai Captains scouting & pro pugilist elimination trials',
-    dateLabel: 'DATE',
-    date: '06 MAR 2027',
-    timeLabel: 'TIME',
-    time: '',
-    venueLabel: 'VENUE',
-    venue: 'YMCA, CHENNAI',
-    perfLabel: 'SCOUTS & BOUT CARD',
-    performers: ['CHENNAI CAPTAINS SCOUTS', 'LIVE ELIMINATION BOUTS', 'DJ & LIVE MUSIC'],
-    footer: 'OFFICIAL SELECTION PASS · VALID FOR CHENNAI SELECTION TRIALS ONLY',
-    stubTop: 'BEL · CHENNAI',
-    stubLogo: 'BEL',
-    stubBottom: 'BOXING ENTERTAINMENT LEAGUE',
-    image: chennaiBg,
-    color: '#C8B78B',
-    inkColor: '#1F2A30',
-    parentEventId: 'selection',
-    isSubticket: true,
-  },
-  {
-    id: 'selection-coimbatore',
-    name: 'Coimbatore Selection Tour',
-    city: 'Coimbatore',
-    franchiseName: 'Kovai Kings',
-    franchiseLogo: kovaiLogo,
-    originalPrice: '₹999',
-    discountPrice: '₹499',
-    badgeLabel: 'SPECIAL OFFER',
-    description: 'Official Selection Trials pass for Kovai Kings franchise scouting bouts.',
-    brand: 'BEL',
-    brandSub: 'BOXING ENTERTAINMENT LEAGUE',
-    badge: 'COIMBATORE',
-    eyebrow: 'CITY FRANCHISE SELECTION TRIALS · COIMBATORE',
-    title: 'SELECTION TOUR',
-    subtitle: 'Kovai Kings scouting & pro pugilist elimination trials',
-    dateLabel: 'DATE',
-    date: '27 MAR 2027',
-    timeLabel: 'TIME',
-    time: '',
-    venueLabel: 'VENUE',
-    venue: 'YMCA, COIMBATORE',
-    perfLabel: 'SCOUTS & BOUT CARD',
-    performers: ['KOVAI KINGS SCOUTS', 'LIVE ELIMINATION BOUTS', 'DJ & LIVE MUSIC'],
-    footer: 'OFFICIAL SELECTION PASS · VALID FOR COIMBATORE SELECTION TRIALS ONLY',
-    stubTop: 'BEL · KOVAI',
-    stubLogo: 'BEL',
-    stubBottom: 'BOXING ENTERTAINMENT LEAGUE',
-    image: coimbatoreBg,
-    color: '#C8B78B',
-    inkColor: '#1F2A30',
-    parentEventId: 'selection',
-    isSubticket: true,
-  },
-  {
-    id: 'selection-madurai',
-    name: 'Madurai Selection Tour',
-    city: 'Madurai',
-    franchiseName: 'Madurai Mavericks',
-    franchiseLogo: maduraiLogo,
-    originalPrice: '₹999',
-    discountPrice: '₹499',
-    badgeLabel: 'SPECIAL OFFER',
-    description: 'Official Selection Trials pass for Madurai Mavericks franchise scouting bouts.',
-    brand: 'BEL',
-    brandSub: 'BOXING ENTERTAINMENT LEAGUE',
-    badge: 'MADURAI',
-    eyebrow: 'CITY FRANCHISE SELECTION TRIALS · MADURAI',
-    title: 'SELECTION TOUR',
-    subtitle: 'Madurai Mavericks scouting & pro pugilist elimination trials',
-    dateLabel: 'DATE',
-    date: '03 APR 2027',
-    timeLabel: 'TIME',
-    time: '',
-    venueLabel: 'VENUE',
-    venue: 'ANNA STADIUM, MADURAI',
-    perfLabel: 'SCOUTS & BOUT CARD',
-    performers: ['MADURAI MAVERICKS SCOUTS', 'LIVE ELIMINATION BOUTS', 'DJ & LIVE MUSIC'],
-    footer: 'OFFICIAL SELECTION PASS · VALID FOR MADURAI SELECTION TRIALS ONLY',
-    stubTop: 'BEL · MADURAI',
-    stubLogo: 'BEL',
-    stubBottom: 'BOXING ENTERTAINMENT LEAGUE',
-    image: maduraiBg,
-    color: '#C8B78B',
-    inkColor: '#1F2A30',
-    parentEventId: 'selection',
-    isSubticket: true,
-  },
-  {
-    id: 'selection-trichy',
-    name: 'Trichy Selection Tour',
-    city: 'Trichy',
-    franchiseName: 'Trichy Titans',
-    franchiseLogo: trichyLogo,
-    originalPrice: '₹999',
-    discountPrice: '₹499',
-    badgeLabel: 'SPECIAL OFFER',
-    description: 'Official Selection Trials pass for Trichy Titans franchise scouting bouts.',
-    brand: 'BEL',
-    brandSub: 'BOXING ENTERTAINMENT LEAGUE',
-    badge: 'TRICHY',
-    eyebrow: 'CITY FRANCHISE SELECTION TRIALS · TRICHY',
-    title: 'SELECTION TOUR',
-    subtitle: 'Trichy Titans scouting & pro pugilist elimination trials',
-    dateLabel: 'DATE',
-    date: '24 APR 2027',
-    timeLabel: 'TIME',
-    time: '',
-    venueLabel: 'VENUE',
-    venue: 'YMCA, TRICHY',
-    perfLabel: 'SCOUTS & BOUT CARD',
-    performers: ['TRICHY TITANS SCOUTS', 'LIVE ELIMINATION BOUTS', 'DJ & LIVE MUSIC'],
-    footer: 'OFFICIAL SELECTION PASS · VALID FOR TRICHY SELECTION TRIALS ONLY',
-    stubTop: 'BEL · TRICHY',
-    stubLogo: 'BEL',
-    stubBottom: 'BOXING ENTERTAINMENT LEAGUE',
-    image: trichyBg,
-    color: '#C8B78B',
-    inkColor: '#1F2A30',
-    parentEventId: 'selection',
-    isSubticket: true,
-  },
-  {
-    id: 'selection-salem',
-    name: 'Salem Selection Tour',
-    city: 'Salem',
-    franchiseName: 'Salem Soldiers',
-    franchiseLogo: salemLogo,
-    originalPrice: '₹999',
-    discountPrice: '₹499',
-    badgeLabel: 'SPECIAL OFFER',
-    description: 'Official Selection Trials pass for Salem Soldiers franchise scouting bouts.',
-    brand: 'BEL',
-    brandSub: 'BOXING ENTERTAINMENT LEAGUE',
-    badge: 'SALEM',
-    eyebrow: 'CITY FRANCHISE SELECTION TRIALS · SALEM',
-    title: 'SELECTION TOUR',
-    subtitle: 'Salem Soldiers scouting & pro pugilist elimination trials',
-    dateLabel: 'DATE',
-    date: '01 MAY 2027',
-    timeLabel: 'TIME',
-    time: '',
-    venueLabel: 'VENUE',
-    venue: 'MAHATMA GANDHI STADIUM, SALEM',
-    perfLabel: 'SCOUTS & BOUT CARD',
-    performers: ['SALEM SOLDIERS SCOUTS', 'LIVE ELIMINATION BOUTS', 'DJ & LIVE MUSIC'],
-    footer: 'OFFICIAL SELECTION PASS · VALID FOR SALEM SELECTION TRIALS ONLY',
-    stubTop: 'BEL · SALEM',
-    stubLogo: 'BEL',
-    stubBottom: 'BOXING ENTERTAINMENT LEAGUE',
-    image: salemBg,
-    color: '#C8B78B',
-    inkColor: '#1F2A30',
-    parentEventId: 'selection',
-    isSubticket: true,
-  },
-  {
-    id: 'selection-kanyakumari',
-    name: 'Kanyakumari Selection Tour',
-    city: 'Kanyakumari',
-    franchiseName: 'Kumari Knights',
-    franchiseLogo: kumariLogo,
-    originalPrice: '₹999',
-    discountPrice: '₹499',
-    badgeLabel: 'SPECIAL OFFER',
-    description: 'Official Selection Trials pass for Kumari Knights franchise scouting bouts.',
-    brand: 'BEL',
-    brandSub: 'BOXING ENTERTAINMENT LEAGUE',
-    badge: 'KANYAKUMARI',
-    eyebrow: 'CITY FRANCHISE SELECTION TRIALS · KANYAKUMARI',
-    title: 'SELECTION TOUR',
-    subtitle: 'Kumari Knights scouting & pro pugilist elimination trials',
-    dateLabel: 'DATE',
-    date: '15 MAY 2027',
-    timeLabel: 'TIME',
-    time: '',
-    venueLabel: 'VENUE',
-    venue: 'ANNA STADIUM, NAGERCOIL, KANYAKUMARI',
-    perfLabel: 'SCOUTS & BOUT CARD',
-    performers: ['KUMARI KNIGHTS SCOUTS', 'LIVE ELIMINATION BOUTS', 'DJ & LIVE MUSIC'],
-    footer: 'OFFICIAL SELECTION PASS · VALID FOR KANYAKUMARI SELECTION TRIALS ONLY',
-    stubTop: 'BEL · KUMARI',
-    stubLogo: 'BEL',
-    stubBottom: 'BOXING ENTERTAINMENT LEAGUE',
-    image: kanyakumariBg,
-    color: '#C8B78B',
-    inkColor: '#1F2A30',
-    parentEventId: 'selection',
-    isSubticket: true,
-  },
-]
+export interface EventTicketView extends TicketData {
+  slug: string
+  season: Season
+  status: string
+  ticketTypes: TicketType[]
+  minPricePaise: number
+  originalPricePaise: number | null
+  totalRemaining: number
+  isSoldOut: boolean
+  isSelectionGroup?: boolean
+}
 
-// ─── 5 Main Event Cards ───
-export const MAIN_EVENTS: TicketData[] = [
-  // 1. BEL Inauguration (999 strike 499) - Antique Gold
-  {
-    id: 'launch',
-    name: '1. BEL Inauguration',
-    originalPrice: '₹999',
-    discountPrice: '₹499',
+export interface SeasonGroup {
+  season: Season
+  mainCards: EventTicketView[]
+  selectionCities: EventTicketView[]
+}
+
+interface EventVisualMeta {
+  displayName?: string
+  badgeLabel?: string
+  priceSuffix?: string
+  description?: string
+  badge?: string
+  eyebrow?: string
+  ticketTitle?: string
+  subtitle?: string
+  dateOverride?: string
+  dateLabel?: string
+  perfLabel?: string
+  performers?: string[]
+  footer?: string
+  stubTop?: string
+  color: string
+  inkColor?: string
+  franchiseName?: string
+  franchiseLogo?: string
+}
+
+const SLUG_IMAGE_MAP: Record<string, string> = {
+  launch: grandLaunchFightBg,
+  'new-year': partyBg,
+  camp: trainingBg,
+  selection: ticketsBg,
+  finale: finaleFightBg,
+  'selection-chennai': chennaiBg,
+  'selection-coimbatore': coimbatoreBg,
+  'selection-madurai': maduraiBg,
+  'selection-trichy': trichyBg,
+  'selection-salem': salemBg,
+  'selection-kanyakumari': kanyakumariBg,
+  's2-launch': grandLaunchFightBg,
+  's2-camp': trainingBg,
+  's2-selection': ticketsBg,
+  's2-finale': finaleFightBg,
+  's2-success-party': partyBg,
+  's2-selection-chennai': chennaiBg,
+  's2-selection-coimbatore': coimbatoreBg,
+  's2-selection-madurai': maduraiBg,
+  's2-selection-trichy': trichyBg,
+  's2-selection-salem': salemBg,
+  's2-selection-kanyakumari': kanyakumariBg,
+}
+
+const DEFAULT_VISUAL_META: EventVisualMeta = {
+  color: '#C5A15A',
+  inkColor: '#0B0B0A',
+  performers: [],
+}
+
+function makeCityMeta(
+  season: Season,
+  city: string,
+  franchiseName: string,
+  franchiseLogo: string,
+  stubCity: string,
+): EventVisualMeta {
+  const upperCity = city.toUpperCase()
+  const upperFranchise = franchiseName.toUpperCase()
+  return {
+    badgeLabel: 'SPECIAL OFFER',
+    description: `Official Selection Trials pass for ${franchiseName} franchise scouting bouts.`,
+    badge: upperCity,
+    eyebrow: `CITY FRANCHISE SELECTION TRIALS · ${upperCity}`,
+    ticketTitle: 'SELECTION TOUR',
+    subtitle: `${franchiseName} scouting & pro pugilist elimination trials`,
+    perfLabel: 'SCOUTS & BOUT CARD',
+    performers: [`${upperFranchise} SCOUTS`, 'LIVE ELIMINATION BOUTS', 'DJ & LIVE MUSIC'],
+    footer: `OFFICIAL SELECTION PASS · VALID FOR ${upperCity} SELECTION TRIALS ONLY`,
+    stubTop: `BEL · S${season} · ${stubCity}`,
+    color: '#C8B78B',
+    inkColor: '#1F2A30',
+    franchiseName,
+    franchiseLogo,
+  }
+}
+
+const SLUG_VISUAL_META: Record<string, EventVisualMeta> = {
+  launch: {
+    displayName: '1. BEL Inauguration',
     badgeLabel: 'EARLY BIRD OFFER',
     description: 'Get your pass to the official BEL Inauguration at an exclusive early bird price.',
-    brand: 'BEL',
-    brandSub: 'BOXING ENTERTAINMENT LEAGUE',
-    badge: 'SEASON 1',
     eyebrow: 'OFFICIAL EVENT PASS',
-    title: 'INAUGURATION',
+    ticketTitle: 'INAUGURATION',
     subtitle: 'Grand Inauguration of BEL Season 1',
-    dateLabel: 'DATE',
-    date: '26 DEC 2026',
-    timeLabel: 'TIME',
-    time: '',
-    venueLabel: 'VENUE',
-    venue: 'YMCA, CHENNAI',
     perfLabel: 'EVENT HIGHLIGHTS',
     performers: ['BEL DEMO FIGHT & BOUTS', 'LIVE DANCE SHOW', 'DJ & LIVE MUSIC'],
     footer: 'BEL DEMO FIGHT & EXHIBITION BOUT · OFFICIAL INAUGURATION',
-    stubTop: 'BEL · SEASON 1',
-    stubLogo: 'BEL',
-    stubBottom: 'BOXING ENTERTAINMENT LEAGUE',
-    image: grandLaunchFightBg,
     color: '#3A0D14',
     inkColor: '#F2E9D7',
   },
-
-  // 2. BEL New Year Party (5999 strike 2999) - Sunset Amber Gold (#F4A64A)
-  {
-    id: 'new-year',
-    name: '2. BEL New Year Party',
-    originalPrice: '₹5,999',
-    discountPrice: '₹2,999',
+  'new-year': {
+    displayName: '2. BEL New Year Party',
     priceSuffix: 'per person',
     badgeLabel: 'EARLY BIRD OFFER',
     description: 'Celebrate the New Year with us! Enjoy unlimited food and drinks with your ticket.',
-    brand: 'BEL',
-    brandSub: 'BOXING ENTERTAINMENT LEAGUE',
-    badge: 'SEASON 1',
     eyebrow: 'NEW YEAR GALA PASS',
-    title: 'NEW YEAR PARTY',
+    ticketTitle: 'NEW YEAR PARTY',
     subtitle: 'Celebrate New Year with pro bouts, live DJ music, dance, & unlimited food and drinks',
-    dateLabel: 'DATE',
-    date: '31 DEC 2026',
-    timeLabel: 'TIME',
-    time: '',
-    venueLabel: 'VENUE',
-    venue: 'BEACH HOUSE ECR, CHENNAI',
     perfLabel: 'EVENT HIGHLIGHTS',
     performers: ['LIVE PRO BOUTS', 'DJ & LIVE MUSIC', 'DANCE SHOW & CELEBRATION'],
     footer: 'ALL-INCLUSIVE PASS · UNLIMITED FOOD & DRINKS INCLUDED WITH TICKET',
-    stubTop: 'BEL · SEASON 1',
-    stubLogo: 'BEL',
-    stubBottom: 'BOXING ENTERTAINMENT LEAGUE',
-    image: partyBg,
     color: '#0B1F3A',
     inkColor: '#F2E9D7',
   },
-
-  // 3. Training Camp (1999 strike 999) - Fight Red (#DC2626)
-  {
-    id: 'camp',
-    name: '3. Training Camp',
-    originalPrice: '₹1,999',
-    discountPrice: '₹999',
+  camp: {
+    displayName: '3. Training Camp',
     badgeLabel: 'EARLY BIRD OFFER',
     description: 'Secure your Training Camp ticket at a special early bird price.',
-    brand: 'BEL',
-    brandSub: 'BOXING ENTERTAINMENT LEAGUE',
-    badge: 'SEASON 1',
     eyebrow: 'OFFICIAL CLINIC PASS',
-    title: 'TRAINING CAMP',
+    ticketTitle: 'TRAINING CAMP',
     subtitle: 'Witness pro fighter training camps, pad work drills & strength demonstrations',
-    dateLabel: 'DATE',
-    date: '13–27 FEB 2027',
-    timeLabel: 'TIME',
-    time: '',
-    venueLabel: 'VENUE',
-    venue: 'BEL ACADEMY, CHENNAI',
+    dateOverride: '13–27 FEB 2027',
     perfLabel: 'TRAINING SESSIONS',
     performers: ['PRO HEAD COACHES', 'FIGHTER WALK-IN DEMOS', 'PAD WORK & CLINICS'],
     footer: 'FULL-DAY ACCESS TO ALL ARENA DRILLS & TRAINING SHOWCASES',
-    stubTop: 'BEL · SEASON 1',
-    stubLogo: 'BEL',
-    stubBottom: 'BOXING ENTERTAINMENT LEAGUE',
-    image: trainingBg,
     color: '#DC2626',
     inkColor: '#0B0B0A',
   },
-
-  // 4. Selection Tour (999 strike 499) - 6 Cities
-  {
-    id: 'selection',
-    name: '4. Selection Tour',
-    originalPrice: '₹999',
-    discountPrice: '₹499',
+  selection: {
+    displayName: '4. Selection Tour',
     badgeLabel: '6 SUBTICKETS',
     description: 'City franchise selection trials across Chennai, Madurai, Trichy, Salem, Kanyakumari & Coimbatore.',
-    brand: 'BEL',
-    brandSub: 'BOXING ENTERTAINMENT LEAGUE',
     badge: '6 CITIES',
     eyebrow: 'CITY FRANCHISE SELECTION TRIALS',
-    title: 'SELECTION TOUR',
+    ticketTitle: 'SELECTION TOUR',
     subtitle: 'Witness emerging pugilists fight for 6 city franchise contracts',
     dateLabel: 'DATES',
-    date: '06 MAR - 15 MAY 2027',
-    timeLabel: 'TIME',
-    time: '',
-    venueLabel: 'VENUE',
-    venue: '6 TAMIL NADU CITIES',
+    dateOverride: '06 MAR - 15 MAY 2027',
     perfLabel: 'FRANCHISES & SCOUTS',
     performers: ['6 CITY FRANCHISE SCOUTS', 'LIVE ELIMINATION BOUTS', 'DJ & LIVE MUSIC'],
     footer: 'SELECT ANY 1 CITY SUBTICKET (CHENNAI, MADURAI, TRICHY, SALEM, KANYAKUMARI, COIMBATORE)',
-    stubTop: 'BEL · SEASON 1',
-    stubLogo: 'BEL',
-    stubBottom: 'BOXING ENTERTAINMENT LEAGUE',
-    image: ticketsBg,
     color: '#C8B78B',
     inkColor: '#1F2A30',
   },
-
-  // 5. Grand Finale (1999 strike 999) - Championship Warm Gold
-  {
-    id: 'finale',
-    name: '5. Grand Finale',
-    originalPrice: '₹1,999',
-    discountPrice: '₹999',
+  finale: {
+    displayName: '5. Grand Finale',
     badgeLabel: 'SPECIAL PRICE',
     description: 'Be part of the Grand Finale and enjoy the event at a special ticket price.',
-    brand: 'BEL',
-    brandSub: 'BOXING ENTERTAINMENT LEAGUE',
-    badge: 'SEASON 1',
     eyebrow: 'CHAMPIONSHIP PASS',
-    title: 'GRAND FINALE',
+    ticketTitle: 'GRAND FINALE',
     subtitle: 'The crowning of the Season 1 Champion City Franchise',
-    dateLabel: 'DATE',
-    date: '12 JUN 2027',
-    timeLabel: 'TIME',
-    time: '',
-    venueLabel: 'VENUE',
-    venue: 'JAWAHARLAL NEHRU INDOOR STADIUM, CHENNAI',
     perfLabel: 'CHAMPIONSHIP SHOW',
     performers: ['CHAMPIONSHIP FINALS', 'LIVE MUSIC & DJ', 'DANCE SHOW & TROPHY CEREMONY'],
     footer: 'JAWAHARLAL NEHRU INDOOR STADIUM · 7,000+ CAPACITY CHAMPIONSHIP PASS',
-    stubTop: 'BEL · SEASON 1',
-    stubLogo: 'BEL',
-    stubBottom: 'BOXING ENTERTAINMENT LEAGUE',
-    image: finaleFightBg,
     color: '#000000',
     inkColor: '#C5A15A',
   },
-]
+  'selection-chennai': makeCityMeta(1, 'Chennai', 'Chennai Captains', chennaiLogo, 'CHENNAI'),
+  'selection-coimbatore': makeCityMeta(1, 'Coimbatore', 'Kovai Kings', kovaiLogo, 'KOVAI'),
+  'selection-madurai': makeCityMeta(1, 'Madurai', 'Madurai Mavericks', maduraiLogo, 'MADURAI'),
+  'selection-trichy': makeCityMeta(1, 'Trichy', 'Trichy Titans', trichyLogo, 'TRICHY'),
+  'selection-salem': makeCityMeta(1, 'Salem', 'Salem Soldiers', salemLogo, 'SALEM'),
+  'selection-kanyakumari': makeCityMeta(1, 'Kanyakumari', 'Kumari Knights', kumariLogo, 'KUMARI'),
+  's2-launch': {
+    displayName: '1. S2 Grand Launch',
+    badgeLabel: 'SEASON 2 PASS',
+    description: 'Official opening night of BEL Season 2 with championship exhibition bouts.',
+    eyebrow: 'SEASON 2 LAUNCH PASS',
+    ticketTitle: 'S2 GRAND LAUNCH',
+    subtitle: 'Opening Night of Boxing Entertainment League Season 2',
+    perfLabel: 'EVENT HIGHLIGHTS',
+    performers: ['SEASON 2 PRO BOUTS', 'LIVE OPENING SHOW', 'DJ & LIVE MUSIC'],
+    footer: 'OFFICIAL BEL SEASON 2 GRAND LAUNCH PASS · YMCA CHENNAI',
+    color: '#3A0D14',
+    inkColor: '#F2E9D7',
+  },
+  's2-camp': {
+    displayName: '2. S2 Training Camp',
+    badgeLabel: 'CLINIC PASS',
+    description: 'Season 2 pro fighter training clinics, sparring showcases & conditioning drills.',
+    eyebrow: 'SEASON 2 CLINIC PASS',
+    ticketTitle: 'S2 TRAINING CAMP',
+    subtitle: 'Season 2 fighter camp, pad work drills & strength showcases',
+    dateOverride: '07–21 AUG 2027',
+    perfLabel: 'TRAINING SESSIONS',
+    performers: ['PRO HEAD COACHES', 'SPARRING SHOWCASES', 'PAD WORK & CLINICS'],
+    footer: 'FULL-DAY ACCESS TO SEASON 2 ARENA DRILLS & TRAINING SHOWCASES',
+    color: '#DC2626',
+    inkColor: '#0B0B0A',
+  },
+  's2-selection': {
+    displayName: '3. S2 Selection Tour',
+    badgeLabel: '6 SUBTICKETS',
+    description: 'Season 2 city franchise selection trials across 6 Tamil Nadu cities.',
+    badge: '6 CITIES',
+    eyebrow: 'SEASON 2 FRANCHISE SELECTION TRIALS',
+    ticketTitle: 'S2 SELECTION TOUR',
+    subtitle: 'Season 2 regional elimination bouts across 6 Tamil Nadu cities',
+    dateLabel: 'DATES',
+    dateOverride: '28 AUG - 27 NOV 2027',
+    perfLabel: 'FRANCHISES & SCOUTS',
+    performers: ['6 CITY FRANCHISE SCOUTS', 'LIVE ELIMINATION BOUTS', 'DJ & LIVE MUSIC'],
+    footer: 'SELECT ANY 1 SEASON 2 CITY SUBTICKET',
+    color: '#C8B78B',
+    inkColor: '#1F2A30',
+  },
+  's2-finale': {
+    displayName: '4. S2 Grand Finale',
+    badgeLabel: 'CHAMPIONSHIP PASS',
+    description: 'Season 2 championship title night at Jawaharlal Nehru Indoor Stadium.',
+    eyebrow: 'SEASON 2 CHAMPIONSHIP PASS',
+    ticketTitle: 'S2 GRAND FINALE',
+    subtitle: 'The crowning of the Season 2 Champion City Franchise',
+    perfLabel: 'CHAMPIONSHIP SHOW',
+    performers: ['CHAMPIONSHIP FINALS', 'LIVE MUSIC & DJ', 'DANCE SHOW & TROPHY CEREMONY'],
+    footer: 'JAWAHARLAL NEHRU INDOOR STADIUM · SEASON 2 CHAMPIONSHIP PASS',
+    color: '#000000',
+    inkColor: '#C5A15A',
+  },
+  's2-success-party': {
+    displayName: '5. BEL Success Party',
+    priceSuffix: 'per person',
+    badgeLabel: 'ALL-INCLUSIVE',
+    description: 'Celebrate Season 2 champions with unlimited food, drinks, and live entertainment.',
+    eyebrow: 'SEASON 2 GALA PASS',
+    ticketTitle: 'SUCCESS PARTY',
+    subtitle: 'Season 2 victory celebration with live music, fighters & unlimited hospitality',
+    perfLabel: 'GALA HIGHLIGHTS',
+    performers: ['CHAMPION CELEBRATION', 'DJ & LIVE MUSIC', 'UNLIMITED FOOD & DRINKS'],
+    footer: 'ALL-INCLUSIVE PASS · UNLIMITED FOOD & DRINKS INCLUDED WITH TICKET',
+    color: '#0B1F3A',
+    inkColor: '#F2E9D7',
+  },
+  's2-selection-chennai': makeCityMeta(2, 'Chennai', 'Chennai Captains', chennaiLogo, 'CHENNAI'),
+  's2-selection-coimbatore': makeCityMeta(2, 'Coimbatore', 'Kovai Kings', kovaiLogo, 'KOVAI'),
+  's2-selection-madurai': makeCityMeta(2, 'Madurai', 'Madurai Mavericks', maduraiLogo, 'MADURAI'),
+  's2-selection-trichy': makeCityMeta(2, 'Trichy', 'Trichy Titans', trichyLogo, 'TRICHY'),
+  's2-selection-salem': makeCityMeta(2, 'Salem', 'Salem Soldiers', salemLogo, 'SALEM'),
+  's2-selection-kanyakumari': makeCityMeta(2, 'Kanyakumari', 'Kumari Knights', kumariLogo, 'KUMARI'),
+}
 
-// All tickets accessible in system
-export const ALL_TICKETS: TicketData[] = [...MAIN_EVENTS, ...SELECTION_SUBTICKETS]
+const SELECTION_CITY_SLUG_RE = /^(?:s2-)?selection-.+/
+
+function isSelectionCitySlug(slug: string): boolean {
+  return SELECTION_CITY_SLUG_RE.test(slug)
+}
+
+function getSeasonFromEvent(event: EventDto): Season {
+  return event.season === 2 ? 2 : 1
+}
+
+function formatPaiseToInr(paise: number): string {
+  const rupees = paise / 100
+  return `₹${rupees.toLocaleString('en-IN', {
+    maximumFractionDigits: paise % 100 === 0 ? 0 : 2,
+  })}`
+}
+
+function formatEventDate(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Kolkata',
+  })
+    .format(d)
+    .toUpperCase()
+}
+
+function toEventTicketView(event: EventDto): EventTicketView {
+  const season = getSeasonFromEvent(event)
+  const meta = SLUG_VISUAL_META[event.slug] ?? DEFAULT_VISUAL_META
+  const sortedTiers = [...event.ticketTypes].sort((a, b) => a.pricePaise - b.pricePaise)
+  const displayTier = sortedTiers.find((t) => t.remaining > 0) ?? sortedTiers[0]
+  const minPricePaise = displayTier ? displayTier.pricePaise : 0
+  const rawOriginal = displayTier?.originalPricePaise ?? null
+  const originalPricePaise = rawOriginal !== null && rawOriginal > minPricePaise ? rawOriginal : null
+  const totalRemaining = event.ticketTypes.reduce((sum, t) => sum + Math.max(0, t.remaining), 0)
+  const isSoldOut = event.status === 'sold_out' || event.ticketTypes.length === 0 || totalRemaining === 0
+  const isSubticket = isSelectionCitySlug(event.slug)
+  const parentEventId = isSubticket ? (season === 1 ? 'selection' : 's2-selection') : undefined
+
+  return {
+    id: event.slug,
+    slug: event.slug,
+    season,
+    status: event.status,
+    ticketTypes: event.ticketTypes,
+    minPricePaise,
+    originalPricePaise,
+    totalRemaining,
+    isSoldOut,
+    name: meta.displayName ?? event.title,
+    originalPrice: originalPricePaise !== null ? formatPaiseToInr(originalPricePaise) : '',
+    discountPrice: displayTier ? formatPaiseToInr(minPricePaise) : '—',
+    priceSuffix: meta.priceSuffix,
+    badgeLabel: meta.badgeLabel ?? displayTier?.name ?? 'OFFICIAL PASS',
+    description: meta.description ?? `${event.venue} · ${event.city}`,
+    brand: 'BEL',
+    brandSub: 'BOXING ENTERTAINMENT LEAGUE',
+    badge: meta.badge ?? `SEASON ${season}`,
+    eyebrow: meta.eyebrow ?? `SEASON ${season} · OFFICIAL PASS`,
+    title: meta.ticketTitle ?? event.title.toUpperCase(),
+    subtitle: meta.subtitle ?? `${event.title} · ${event.city}`,
+    dateLabel: meta.dateLabel ?? 'DATE',
+    date: meta.dateOverride ?? formatEventDate(event.startsAt),
+    timeLabel: 'TIME',
+    time: '',
+    venueLabel: 'VENUE',
+    venue: event.venue.toUpperCase(),
+    perfLabel: meta.perfLabel ?? 'EVENT HIGHLIGHTS',
+    performers: meta.performers ?? DEFAULT_VISUAL_META.performers ?? [],
+    footer: meta.footer ?? `BOXING ENTERTAINMENT LEAGUE SEASON ${season} · ${event.venue.toUpperCase()}`,
+    stubTop: meta.stubTop ?? `BEL · SEASON ${season}`,
+    stubLogo: 'BEL',
+    stubBottom: 'BOXING ENTERTAINMENT LEAGUE',
+    image: event.heroImage ?? SLUG_IMAGE_MAP[event.slug] ?? ticketsBg,
+    color: meta.color ?? DEFAULT_VISUAL_META.color,
+    inkColor: meta.inkColor ?? DEFAULT_VISUAL_META.inkColor,
+    city: event.city,
+    franchiseName: meta.franchiseName,
+    franchiseLogo: meta.franchiseLogo,
+    isSubticket,
+    parentEventId,
+  }
+}
+
+function buildSelectionSummaryCard(season: Season, cities: EventTicketView[]): EventTicketView {
+  const summarySlug = season === 1 ? 'selection' : 's2-selection'
+  const meta = SLUG_VISUAL_META[summarySlug] ?? DEFAULT_VISUAL_META
+  const priced = cities.filter((c) => c.ticketTypes.length > 0)
+  const cheapest = [...priced].sort((a, b) => a.minPricePaise - b.minPricePaise)[0] ?? cities[0]
+  const minPricePaise = cheapest?.minPricePaise ?? 0
+  const originalPricePaise = cheapest?.originalPricePaise ?? null
+  const totalRemaining = cities.reduce((sum, c) => sum + c.totalRemaining, 0)
+  const isSoldOut = cities.every((c) => c.isSoldOut)
+  const cityNames = cities.map((c) => c.city).filter(Boolean).join(', ')
+
+  return {
+    id: summarySlug,
+    slug: summarySlug,
+    season,
+    status: isSoldOut ? 'sold_out' : 'on_sale',
+    ticketTypes: [],
+    minPricePaise,
+    originalPricePaise,
+    totalRemaining,
+    isSoldOut,
+    isSelectionGroup: true,
+    name: meta.displayName ?? `Season ${season} Selection Tour`,
+    originalPrice: originalPricePaise !== null ? formatPaiseToInr(originalPricePaise) : '',
+    discountPrice: cheapest ? formatPaiseToInr(minPricePaise) : '—',
+    badgeLabel: meta.badgeLabel ?? `${cities.length} SUBTICKETS`,
+    description: meta.description ?? `City franchise selection trials across ${cityNames}.`,
+    brand: 'BEL',
+    brandSub: 'BOXING ENTERTAINMENT LEAGUE',
+    badge: meta.badge ?? `${cities.length} CITIES`,
+    eyebrow: meta.eyebrow ?? 'CITY FRANCHISE SELECTION TRIALS',
+    title: meta.ticketTitle ?? 'SELECTION TOUR',
+    subtitle: meta.subtitle ?? `Witness emerging pugilists fight across ${cities.length} cities`,
+    dateLabel: meta.dateLabel ?? 'DATES',
+    date: meta.dateOverride ?? `${cities[0]?.date ?? ''} - ${cities[cities.length - 1]?.date ?? ''}`,
+    timeLabel: 'TIME',
+    time: '',
+    venueLabel: 'VENUE',
+    venue: `${cities.length} TAMIL NADU CITIES`,
+    perfLabel: meta.perfLabel ?? 'FRANCHISES & SCOUTS',
+    performers: meta.performers ?? [],
+    footer: meta.footer ?? `SELECT ANY 1 CITY SUBTICKET (${cityNames.toUpperCase()})`,
+    stubTop: `BEL · SEASON ${season}`,
+    stubLogo: 'BEL',
+    stubBottom: 'BOXING ENTERTAINMENT LEAGUE',
+    image: SLUG_IMAGE_MAP[summarySlug] ?? ticketsBg,
+    color: meta.color ?? DEFAULT_VISUAL_META.color,
+    inkColor: meta.inkColor ?? DEFAULT_VISUAL_META.inkColor,
+  }
+}
+
+function groupEventsBySeason(events: EventDto[]): Record<Season, SeasonGroup> {
+  const buildForSeason = (season: Season): SeasonGroup => {
+    const sorted = events
+      .filter((e) => getSeasonFromEvent(e) === season)
+      .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))
+
+    const selectionCities = sorted
+      .filter((e) => isSelectionCitySlug(e.slug))
+      .map(toEventTicketView)
+
+    const standaloneRaw = sorted.filter((e) => !isSelectionCitySlug(e.slug))
+    const firstSelectionTs = sorted.find((e) => isSelectionCitySlug(e.slug))?.startsAt
+
+    const mainCards: EventTicketView[] = []
+    let insertedSelection = false
+    for (const ev of standaloneRaw) {
+      if (
+        !insertedSelection &&
+        selectionCities.length > 0 &&
+        firstSelectionTs &&
+        Date.parse(ev.startsAt) > Date.parse(firstSelectionTs)
+      ) {
+        mainCards.push(buildSelectionSummaryCard(season, selectionCities))
+        insertedSelection = true
+      }
+      mainCards.push(toEventTicketView(ev))
+    }
+    if (!insertedSelection && selectionCities.length > 0) {
+      mainCards.push(buildSelectionSummaryCard(season, selectionCities))
+    }
+
+    return { season, mainCards, selectionCities }
+  }
+
+  return { 1: buildForSeason(1), 2: buildForSeason(2) }
+}
 
 const EVENT_ALIASES: Record<string, string> = {
   inauguration: 'launch',
@@ -454,9 +515,13 @@ const EVENT_ALIASES: Record<string, string> = {
   kanyakumari: 'selection-kanyakumari',
   kumari: 'selection-kanyakumari',
   nagercoil: 'selection-kanyakumari',
+  // Season 2 aliases
+  's2-selection': 's2-selection-chennai',
+  's2-party': 's2-success-party',
+  'success-party': 's2-success-party',
 }
 
-function getInitialEventId(): string {
+function parseRequestedSlug(): string | null {
   try {
     let id: string | null = null
     const hash = window.location.hash
@@ -470,15 +535,42 @@ function getInitialEventId(): string {
     }
     if (id) {
       const normalized = id.toLowerCase().trim()
-      if (EVENT_ALIASES[normalized]) return EVENT_ALIASES[normalized]
-      if (ALL_TICKETS.some((t) => t.id === normalized)) return normalized
-      const match = ALL_TICKETS.find((t) => t.id.toLowerCase() === normalized)
-      if (match) return match.id
+      return EVENT_ALIASES[normalized] ?? normalized
     }
-  } catch (e) {
+  } catch {
     // ignore
   }
-  return 'launch'
+  return null
+}
+
+function getDefaultSlugForGroup(group: SeasonGroup): string {
+  const firstMain = group.mainCards[0]
+  if (!firstMain) return group.selectionCities[0]?.slug ?? 'launch'
+  if (firstMain.isSelectionGroup) {
+    return group.selectionCities.find((c) => !c.isSoldOut)?.slug ?? group.selectionCities[0]?.slug ?? firstMain.slug
+  }
+  return firstMain.slug
+}
+
+function resolveTargetSelection(
+  requestedSlug: string | null,
+  groups: Record<Season, SeasonGroup>,
+): { season: Season; slug: string } {
+  if (requestedSlug) {
+    for (const season of [1, 2] as const) {
+      const group = groups[season]
+      const cityMatch = group.selectionCities.find((c) => c.slug.toLowerCase() === requestedSlug)
+      if (cityMatch) return { season, slug: cityMatch.slug }
+      const mainMatch = group.mainCards.find((m) => m.slug.toLowerCase() === requestedSlug)
+      if (mainMatch) {
+        if (mainMatch.isSelectionGroup && group.selectionCities[0]) {
+          return { season, slug: group.selectionCities[0].slug }
+        }
+        return { season, slug: mainMatch.slug }
+      }
+    }
+  }
+  return { season: 1, slug: getDefaultSlugForGroup(groups[1]) }
 }
 
 function isDarkColor(hex?: string): boolean {
@@ -900,41 +992,88 @@ export function BelTicket({
   )
 }
 
+const MAIN_GRID_COLS: Record<number, string> = {
+  1: 'lg:grid-cols-1',
+  2: 'lg:grid-cols-2',
+  3: 'lg:grid-cols-3',
+  4: 'lg:grid-cols-4',
+  5: 'lg:grid-cols-5',
+  6: 'lg:grid-cols-6',
+  7: 'lg:grid-cols-7',
+}
+
 export default function TicketsPage({
   onNavigateHome,
 }: {
   onNavigateHome?: () => void
 } = {}) {
-  const [selectedId, setSelectedId] = useState<string>(getInitialEventId)
+  const [events, setEvents] = useState<EventDto[]>([])
+  const [loading, setLoading] = useState<boolean>(true)
+  const [error, setError] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState<number>(0)
+  const [activeSeason, setActiveSeason] = useState<Season>(1)
+  const [selectedSlug, setSelectedSlug] = useState<string>('launch')
   const [scale, setScale] = useState<number>(1)
   const [bookingSuccess, setBookingSuccess] = useState<boolean>(false)
   const [viewAllSubtickets, setViewAllSubtickets] = useState<boolean>(false)
 
   const wrapRef = useRef<HTMLDivElement>(null)
 
-  // Selected ticket lookup (handles both main events and city subtickets)
-  const selectedTicket =
-    ALL_TICKETS.find((t) => t.id === selectedId) || ALL_TICKETS[0]
+  const seasonGroups = useMemo(() => groupEventsBySeason(events), [events])
+  const currentGroup = seasonGroups[activeSeason]
+  const mainCards = currentGroup.mainCards
+  const selectionCities = currentGroup.selectionCities
 
-  const isSelectionTourActive =
-    selectedId === 'selection' ||
-    selectedTicket.parentEventId === 'selection' ||
-    selectedId.startsWith('selection-')
+  const selectedTicket = useMemo(() => {
+    const allSeasonTickets = [...mainCards, ...selectionCities]
+    return allSeasonTickets.find((t) => t.slug === selectedSlug) ?? mainCards[0] ?? selectionCities[0] ?? null
+  }, [mainCards, selectionCities, selectedSlug])
 
-  const ticketColor = selectedTicket.color || '#C8B78B'
-  const isDarkSelected = isDarkColor(ticketColor)
-  const ticketInk = selectedTicket.inkColor || (isDarkSelected ? '#F2E9D7' : '#1F2A30')
+  useEffect(() => {
+    let cancelled = false
+    api
+      .getEvents()
+      .then((data) => {
+        if (cancelled) return
+        setEvents(data)
+        const groups = groupEventsBySeason(data)
+        const target = resolveTargetSelection(parseRequestedSlug(), groups)
+        setActiveSeason(target.season)
+        setSelectedSlug(target.slug)
+      })
+      .catch((err) => {
+        if (cancelled) return
+        setError(err instanceof Error ? err.message : 'Unable to load events. Please try again.')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [reloadKey])
+
+  const handleRetry = () => {
+    setLoading(true)
+    setError(null)
+    setReloadKey((k) => k + 1)
+  }
 
   // Listen to hash changes if an event is passed via URL query
   useEffect(() => {
     const onHash = () => {
-      const id = getInitialEventId()
-      setSelectedId(id)
+      if (events.length === 0) return
+      const requested = parseRequestedSlug()
+      if (!requested) return
+      const target = resolveTargetSelection(requested, seasonGroups)
+      setActiveSeason(target.season)
+      setSelectedSlug(target.slug)
+      setViewAllSubtickets(false)
+      setBookingSuccess(false)
     }
-    onHash()
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
-  }, [])
+  }, [events.length, seasonGroups])
 
   // Dynamic ticket auto-scaling
   useEffect(() => {
@@ -952,7 +1091,7 @@ export default function TicketsPage({
       ro.disconnect()
       window.removeEventListener('resize', fit)
     }
-  }, [])
+  }, [loading, viewAllSubtickets, selectedTicket?.slug])
 
   const navigateToHome = () => {
     if (onNavigateHome) {
@@ -962,36 +1101,74 @@ export default function TicketsPage({
     }
   }
 
-  const handleSelectTicket = (id: string) => {
-    setSelectedId(id)
+  const handleSelectTicket = (slug: string) => {
+    setSelectedSlug(slug)
     setBookingSuccess(false)
     try {
-      window.history.replaceState(null, '', `#/tickets?id=${id}`)
-    } catch (e) {
+      window.history.replaceState(null, '', `#/tickets?id=${slug}`)
+    } catch {
       // ignore
     }
   }
 
+  const handleSelectSeason = (season: Season) => {
+    if (season === activeSeason) return
+    setActiveSeason(season)
+    setViewAllSubtickets(false)
+    setBookingSuccess(false)
+    const nextSlug = getDefaultSlugForGroup(seasonGroups[season])
+    setSelectedSlug(nextSlug)
+    try {
+      window.history.replaceState(null, '', `#/tickets?id=${nextSlug}`)
+    } catch {
+      // ignore
+    }
+  }
+
+  const isSelectionTourActive = selectedTicket
+    ? Boolean(selectedTicket.isSelectionGroup) || isSelectionCitySlug(selectedTicket.slug)
+    : false
+
+  const selectionSummarySlug = activeSeason === 1 ? 'selection' : 's2-selection'
+  const firstCitySlug =
+    selectionCities.find((c) => !c.isSoldOut)?.slug ?? selectionCities[0]?.slug ?? selectionSummarySlug
+
+  const ticketColor = selectedTicket?.color || '#C8B78B'
+  const isDarkSelected = isDarkColor(ticketColor)
+  const ticketInk = selectedTicket?.inkColor || (isDarkSelected ? '#F2E9D7' : '#1F2A30')
+
   // Selected dropdown representations for mobile
-  const selectedMainEventValue = isSelectionTourActive ? 'selection' : selectedId
-  const selectedCityValue = selectedId.startsWith('selection-') ? selectedId : 'selection-chennai'
+  const selectedMainEventValue = isSelectionTourActive
+    ? selectionSummarySlug
+    : (selectedTicket?.slug ?? '')
+  const selectedCityValue =
+    selectedTicket && isSelectionCitySlug(selectedTicket.slug)
+      ? selectedTicket.slug
+      : firstCitySlug
 
   // Helper to switch to next/previous city subticket
-  const currentCityIndex = SELECTION_SUBTICKETS.findIndex(
-    (c) => c.id === selectedTicket.id
-  )
+  const currentCityIndex = selectedTicket
+    ? selectionCities.findIndex((c) => c.slug === selectedTicket.slug)
+    : -1
 
   const selectNextCity = () => {
-    const nextIdx = (currentCityIndex + 1) % SELECTION_SUBTICKETS.length
-    handleSelectTicket(SELECTION_SUBTICKETS[nextIdx].id)
+    if (selectionCities.length === 0) return
+    const nextIdx = (currentCityIndex + 1) % selectionCities.length
+    handleSelectTicket(selectionCities[nextIdx].slug)
   }
 
   const selectPrevCity = () => {
-    const prevIdx =
-      (currentCityIndex - 1 + SELECTION_SUBTICKETS.length) %
-      SELECTION_SUBTICKETS.length
-    handleSelectTicket(SELECTION_SUBTICKETS[prevIdx].id)
+    if (selectionCities.length === 0) return
+    const prevIdx = (currentCityIndex - 1 + selectionCities.length) % selectionCities.length
+    handleSelectTicket(selectionCities[prevIdx].slug)
   }
+
+  const minCityPriceLabel = useMemo(() => {
+    const priced = selectionCities.filter((c) => c.ticketTypes.length > 0)
+    if (priced.length === 0) return ''
+    const minPaise = Math.min(...priced.map((c) => c.minPricePaise))
+    return formatPaiseToInr(minPaise)
+  }, [selectionCities])
 
   return (
     <div className="min-h-screen bg-[#0B0B0A] text-[#F2E9D7] flex flex-col justify-between">
@@ -1030,7 +1207,7 @@ export default function TicketsPage({
           <div>
             <div className="flex items-center gap-2.5">
               <span className="font-heading text-xs font-semibold tracking-[0.3em] text-[#C5A15A] uppercase">
-                SEASON 1 · OFFICIAL MATCH TICKETS
+                SEASON {activeSeason} · OFFICIAL MATCH TICKETS
               </span>
               <span className="h-[1px] w-8 bg-[#C5A15A]" />
             </div>
@@ -1040,452 +1217,586 @@ export default function TicketsPage({
             </h1>
 
             <p className="mt-3 font-body text-xs sm:text-sm text-[#A7A095] max-w-2xl leading-relaxed">
-              Official tickets for all Season 1 championship events and regional Selection Tour trials. Select an event below to preview your pass and complete reservation.
+              Official tickets for all Season {activeSeason} championship events and regional Selection Tour trials. Select an event below to preview your pass and complete reservation.
             </p>
           </div>
 
-          <div className="self-start lg:self-end flex items-center gap-2">
-            <span className="inline-flex items-center gap-2 border border-[#C5A15A]/60 bg-[#C5A15A]/10 px-4 py-2 font-heading text-xs tracking-[0.2em] text-[#C5A15A] uppercase font-semibold">
-              <span className="w-2 h-2 rounded-full bg-[#C5A15A] animate-ping" />
-              5 MAIN EVENTS · 6 TOUR SUBTICKETS
-            </span>
-          </div>
-        </div>
-
-        {/* ─── Mobile View Ticket Selectors (Drop-down lists) ─── */}
-        <div className="mt-6 block sm:hidden space-y-3">
-          {/* Main Event Pass Dropdown */}
-          <div className="bg-[#141210] border border-[#C5A15A]/60 p-3.5 shadow-[0_4px_20px_rgba(0,0,0,0.6)]">
-            <div className="flex items-center justify-between mb-2">
-              <label htmlFor="mobile-ticket-select" className="font-heading text-[11px] font-bold tracking-[0.2em] text-[#C5A15A] uppercase flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#C5A15A]" />
-                SELECT EVENT PASS
-              </label>
-              <span className="text-[9.5px] font-heading font-semibold text-[#A7A095] uppercase">
-                5 OFFICIAL PASSES
-              </span>
-            </div>
-
-            <div className="relative">
-              <select
-                id="mobile-ticket-select"
-                value={selectedMainEventValue}
-                onChange={(e) => {
-                  const val = e.target.value
-                  if (val === 'selection') {
-                    handleSelectTicket('selection-chennai')
-                  } else {
-                    handleSelectTicket(val)
-                  }
-                }}
-                className="w-full appearance-none bg-[#0B0B0A] border border-white/20 text-[#F2E9D7] font-heading text-xs font-bold uppercase tracking-wider py-3.5 pl-3.5 pr-10 focus:border-[#C5A15A] focus:outline-none transition-colors cursor-pointer"
-              >
-                {MAIN_EVENTS.map((m) => (
-                  <option key={m.id} value={m.id} className="bg-[#161513] text-[#F2E9D7] py-2">
-                    {m.name} · {m.discountPrice}
-                  </option>
-                ))}
-              </select>
-              <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3.5 text-[#C5A15A]">
-                <svg className="w-4 h-4 fill-current" viewBox="0 0 20 20">
-                  <path d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" />
-                </svg>
-              </div>
-            </div>
-          </div>
-
-          {/* Selection Tour City Dropdown: only appears if user selects Selection Tour */}
-          {isSelectionTourActive && (
-            <div className="bg-[#161513] border border-[#C8B78B] p-3.5 shadow-[0_4px_20px_rgba(200,183,139,0.2)] animate-fadeIn">
-              <div className="flex items-center justify-between mb-2">
-                <label htmlFor="mobile-city-select" className="font-heading text-[11px] font-bold tracking-[0.2em] text-[#C8B78B] uppercase flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#C8B78B] animate-pulse" />
-                  CHOOSE SELECTION TOUR PLACE
-                </label>
-                <span className="text-[9px] font-heading font-bold text-[#C8B78B] uppercase px-1.5 py-0.5 border border-[#C8B78B]/40 bg-[#C8B78B]/10">
-                  6 CITIES · ₹499
-                </span>
-              </div>
-
-              <div className="relative">
-                <select
-                  id="mobile-city-select"
-                  value={selectedCityValue}
-                  onChange={(e) => handleSelectTicket(e.target.value)}
-                  className="w-full appearance-none bg-[#0B0B0A] border border-[#C8B78B]/70 text-[#F2E9D7] font-heading text-xs font-bold uppercase tracking-wider py-3.5 pl-3.5 pr-10 focus:border-[#C8B78B] focus:outline-none transition-colors cursor-pointer"
-                >
-                  {SELECTION_SUBTICKETS.map((city) => (
-                    <option key={city.id} value={city.id} className="bg-[#161513] text-[#F2E9D7] py-2">
-                      {city.city} ({city.franchiseName}) · {city.date}
-                    </option>
-                  ))}
-                </select>
-                <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3.5 text-[#C8B78B]">
-                  <svg className="w-4 h-4 fill-current" viewBox="0 0 20 20">
-                    <path d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" />
-                  </svg>
-                </div>
-              </div>
-
-              <div className="mt-2 flex items-center justify-between text-[10px] font-heading text-[#A7A095]">
-                <span className="truncate mr-2">Venue: <strong className="text-[#F2E9D7]">{selectedTicket.venue}</strong></span>
-                <span className="text-[#C8B78B] font-bold shrink-0">{selectedTicket.date}</span>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* ─── 5 Main Event Ticket Selector Cards (Desktop / Tablet View) ─── */}
-        <div className="hidden sm:grid mt-8 grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-          {MAIN_EVENTS.map((t) => {
-            const isSelected =
-              t.id === selectedId ||
-              (t.id === 'selection' && isSelectionTourActive)
-            const isDarkT = isDarkColor(t.color)
-
-            return (
-              <button
-                key={t.id}
-                onClick={() => {
-                  if (t.id === 'selection') {
-                    // Default to Chennai when Selection Tour is clicked
-                    handleSelectTicket('selection-chennai')
-                  } else {
-                    handleSelectTicket(t.id)
-                  }
-                }}
-                className={`text-left p-4 border transition-all duration-300 relative flex flex-col justify-between min-h-[148px] group cursor-pointer ${
-                  isSelected
-                    ? 'bg-[#191816] shadow-[0_0_24px_rgba(0,0,0,0.8)]'
-                    : 'bg-[#121110] border-white/5 hover:border-white/30 hover:bg-[#191816]'
-                }`}
-                style={{
-                  borderColor: isSelected ? (isDarkT ? '#F2E9D7' : t.color) : undefined,
-                  boxShadow: isSelected
-                    ? isDarkT
-                      ? '0 0 24px rgba(255,255,255,0.25)'
-                      : `0 0 24px ${t.color}40`
-                    : undefined,
-                }}
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span
-                      className="font-heading text-[9px] tracking-[0.16em] uppercase px-1.5 py-0.5 font-bold"
-                      style={{
-                        background: t.color,
-                        color: t.inkColor || (isDarkT ? '#F2E9D7' : '#1F2A30'),
-                        border: isDarkT ? '1px solid rgba(255,255,255,0.3)' : undefined,
-                      }}
-                    >
-                      {t.badgeLabel}
-                    </span>
-                    {isSelected && (
-                      <span
-                        className="w-2 h-2 rounded-full animate-pulse"
-                        style={{ background: isDarkT ? '#FFFFFF' : t.color }}
-                      />
-                    )}
-                  </div>
-
-                  <h3
-                    className="font-heading text-xs sm:text-[13px] font-bold text-[#F2E9D7] tracking-wider uppercase transition-colors leading-snug"
-                    style={{
-                      color: isSelected ? (isDarkT ? '#FFFFFF' : t.color) : undefined,
-                    }}
-                  >
-                    {t.name}
-                  </h3>
-
-                  <p className="mt-1 font-body text-[11px] text-[#A7A095] line-clamp-2 leading-tight">
-                    {t.description}
-                  </p>
-                </div>
-
-                <div className="mt-3 pt-2.5 border-t border-white/10 flex items-baseline gap-2">
-                  <span className="text-xs text-[#A7A095] line-through font-medium">
-                    {t.originalPrice}
-                  </span>
-                  <span
-                    className="font-display text-xl sm:text-2xl font-bold"
-                    style={{ color: isDarkT ? '#FFFFFF' : t.color }}
-                  >
-                    {t.discountPrice}
-                  </span>
-                  {t.priceSuffix && (
-                    <span className="text-[9px] text-[#A7A095] tracking-wider uppercase">
-                      {t.priceSuffix}
-                    </span>
-                  )}
-                </div>
-              </button>
-            )
-          })}
-        </div>
-
-        {/* ─── Selection Tour 6 City Subtickets Sub-Bar (Desktop / Tablet View) ─── */}
-        {isSelectionTourActive && (
-          <div className="hidden sm:block mt-6 border border-[#C8B78B]/40 bg-[#161513] p-4 sm:p-5 transition-all duration-300">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
-              <div className="flex items-center gap-2.5">
-                <span className="w-2 h-2 rounded-full bg-[#C8B78B] animate-pulse" />
-                <span className="font-heading text-xs font-bold tracking-[0.22em] text-[#C8B78B] uppercase">
-                  SELECTION TOUR · 6 CITY SUBTICKETS
-                </span>
-                <span className="hidden md:inline font-heading text-[10px] tracking-wider text-[#A7A095] uppercase border-l border-white/15 pl-2.5">
-                  ₹499 SPECIAL OFFER · EXACT SAME BEL FORMAT
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 self-start sm:self-auto">
-                <button
-                  onClick={() => setViewAllSubtickets(!viewAllSubtickets)}
-                  className="border border-[#C8B78B]/60 bg-[#C8B78B]/10 px-3 py-1.5 font-heading text-[10px] sm:text-[11px] font-bold tracking-[0.16em] text-[#C8B78B] uppercase hover:bg-[#C8B78B] hover:text-[#0B0B0A] transition-colors cursor-pointer"
-                >
-                  {viewAllSubtickets ? '← SINGLE TICKET VIEW' : 'VIEW ALL 6 CITY PASSES →'}
-                </button>
-              </div>
-            </div>
-
-            {/* 6 City Cards Grid (Chennai, Coimbatore, Madurai, Trichy, Salem, Kanyakumari) */}
-            <div className="mt-3.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
-              {SELECTION_SUBTICKETS.map((cityTicket) => {
-                const isCityActive = selectedTicket.id === cityTicket.id
+          <div className="self-start lg:self-end flex flex-wrap items-center gap-3">
+            {/* Season 1 / Season 2 Toggle */}
+            <div
+              role="group"
+              aria-label="Select Season"
+              className="inline-flex border border-[#C5A15A]/60 bg-[#191816] p-1"
+            >
+              {([1, 2] as const).map((season) => {
+                const isActive = activeSeason === season
                 return (
                   <button
-                    key={cityTicket.id}
-                    onClick={() => handleSelectTicket(cityTicket.id)}
-                    className={`text-left p-3 border transition-all duration-300 relative flex flex-col justify-between group cursor-pointer ${
-                      isCityActive
-                        ? 'bg-[#22201D] border-[#C8B78B] shadow-[0_0_16px_rgba(200,183,139,0.35)]'
-                        : 'bg-[#121110] border-white/10 hover:border-[#C8B78B]/50 hover:bg-[#1a1917]'
+                    key={season}
+                    type="button"
+                    onClick={() => handleSelectSeason(season)}
+                    aria-pressed={isActive}
+                    className={`px-4 py-1.5 font-heading text-xs font-bold tracking-[0.2em] uppercase transition-all cursor-pointer ${
+                      isActive
+                        ? 'bg-[#C5A15A] text-[#0B0B0A]'
+                        : 'text-[#F2E9D7] hover:text-[#C5A15A]'
                     }`}
                   >
+                    SEASON {season}
+                  </button>
+                )
+              })}
+            </div>
+
+            {!loading && !error && (
+              <span className="inline-flex items-center gap-2 border border-[#C5A15A]/60 bg-[#C5A15A]/10 px-4 py-2 font-heading text-xs tracking-[0.2em] text-[#C5A15A] uppercase font-semibold">
+                <span className="w-2 h-2 rounded-full bg-[#C5A15A] animate-ping" />
+                {mainCards.length} MAIN EVENTS · {selectionCities.length} TOUR SUBTICKETS
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* ─── Loading State ─── */}
+        {loading && (
+          <div className="mt-8 space-y-6" aria-busy="true" aria-live="polite">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+              {Array.from({ length: 5 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="min-h-[148px] border border-white/10 bg-[#121110] p-4 animate-pulse flex flex-col justify-between"
+                >
+                  <div className="space-y-2">
+                    <div className="h-4 w-24 bg-[#C5A15A]/20" />
+                    <div className="h-4 w-3/4 bg-white/10" />
+                    <div className="h-3 w-full bg-white/5" />
+                  </div>
+                  <div className="h-6 w-20 bg-[#C5A15A]/20 mt-4" />
+                </div>
+              ))}
+            </div>
+
+            <div className="border border-[#C5A15A]/25 bg-[#121110] p-10 text-center animate-pulse">
+              <p className="font-heading text-xs font-bold tracking-[0.25em] text-[#C5A15A] uppercase">
+                LOADING OFFICIAL SEASON PASSES...
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* ─── API Error State ─── */}
+        {!loading && error && (
+          <div className="mt-8 border border-[#DC2626]/60 bg-[#191816] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <span className="font-heading text-xs font-bold tracking-[0.22em] text-[#DC2626] uppercase block">
+                UNABLE TO LOAD TICKETS
+              </span>
+              <p className="mt-1.5 font-body text-sm text-[#F2E9D7]">
+                {error}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleRetry}
+              className="self-start sm:self-auto border border-[#C5A15A] bg-[#C5A15A] text-[#0B0B0A] px-6 py-2.5 font-heading text-xs font-bold tracking-[0.2em] uppercase hover:brightness-110 transition-all cursor-pointer"
+            >
+              RETRY →
+            </button>
+          </div>
+        )}
+
+        {/* ─── Empty State ─── */}
+        {!loading && !error && !selectedTicket && (
+          <div className="mt-8 border border-[#C5A15A]/30 bg-[#141210] p-8 text-center">
+            <p className="font-heading text-xs font-bold tracking-[0.24em] text-[#C5A15A] uppercase">
+              NO EVENTS AVAILABLE FOR SEASON {activeSeason}
+            </p>
+          </div>
+        )}
+
+        {/* ─── Loaded Catalogue ─── */}
+        {!loading && !error && selectedTicket && (
+          <>
+            {/* ─── Mobile View Ticket Selectors (Drop-down lists) ─── */}
+            <div className="mt-6 block sm:hidden space-y-3">
+              {/* Main Event Pass Dropdown */}
+              <div className="bg-[#141210] border border-[#C5A15A]/60 p-3.5 shadow-[0_4px_20px_rgba(0,0,0,0.6)]">
+                <div className="flex items-center justify-between mb-2">
+                  <label htmlFor="mobile-ticket-select" className="font-heading text-[11px] font-bold tracking-[0.2em] text-[#C5A15A] uppercase flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#C5A15A]" />
+                    SELECT EVENT PASS
+                  </label>
+                  <span className="text-[9.5px] font-heading font-semibold text-[#A7A095] uppercase">
+                    {mainCards.length} OFFICIAL PASSES
+                  </span>
+                </div>
+
+                <div className="relative">
+                  <select
+                    id="mobile-ticket-select"
+                    value={selectedMainEventValue}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      if (val === selectionSummarySlug) {
+                        handleSelectTicket(firstCitySlug)
+                      } else {
+                        handleSelectTicket(val)
+                      }
+                    }}
+                    className="w-full appearance-none bg-[#0B0B0A] border border-white/20 text-[#F2E9D7] font-heading text-xs font-bold uppercase tracking-wider py-3.5 pl-3.5 pr-10 focus:border-[#C5A15A] focus:outline-none transition-colors cursor-pointer"
+                  >
+                    {mainCards.map((m) => (
+                      <option key={m.slug} value={m.slug} className="bg-[#161513] text-[#F2E9D7] py-2">
+                        {m.name} · {m.discountPrice}{m.isSoldOut ? ' · SOLD OUT' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3.5 text-[#C5A15A]">
+                    <svg className="w-4 h-4 fill-current" viewBox="0 0 20 20">
+                      <path d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" />
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
+              {/* Selection Tour City Dropdown: only appears if user selects Selection Tour */}
+              {isSelectionTourActive && selectionCities.length > 0 && (
+                <div className="bg-[#161513] border border-[#C8B78B] p-3.5 shadow-[0_4px_20px_rgba(200,183,139,0.2)] animate-fadeIn">
+                  <div className="flex items-center justify-between mb-2">
+                    <label htmlFor="mobile-city-select" className="font-heading text-[11px] font-bold tracking-[0.2em] text-[#C8B78B] uppercase flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#C8B78B] animate-pulse" />
+                      CHOOSE SELECTION TOUR PLACE
+                    </label>
+                    <span className="text-[9px] font-heading font-bold text-[#C8B78B] uppercase px-1.5 py-0.5 border border-[#C8B78B]/40 bg-[#C8B78B]/10">
+                      {selectionCities.length} CITIES{minCityPriceLabel ? ` · ${minCityPriceLabel}` : ''}
+                    </span>
+                  </div>
+
+                  <div className="relative">
+                    <select
+                      id="mobile-city-select"
+                      value={selectedCityValue}
+                      onChange={(e) => handleSelectTicket(e.target.value)}
+                      className="w-full appearance-none bg-[#0B0B0A] border border-[#C8B78B]/70 text-[#F2E9D7] font-heading text-xs font-bold uppercase tracking-wider py-3.5 pl-3.5 pr-10 focus:border-[#C8B78B] focus:outline-none transition-colors cursor-pointer"
+                    >
+                      {selectionCities.map((city) => (
+                        <option key={city.slug} value={city.slug} className="bg-[#161513] text-[#F2E9D7] py-2">
+                          {city.city}{city.franchiseName ? ` (${city.franchiseName})` : ''} · {city.date}{city.isSoldOut ? ' · SOLD OUT' : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3.5 text-[#C8B78B]">
+                      <svg className="w-4 h-4 fill-current" viewBox="0 0 20 20">
+                        <path d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" />
+                      </svg>
+                    </div>
+                  </div>
+
+                  <div className="mt-2 flex items-center justify-between text-[10px] font-heading text-[#A7A095]">
+                    <span className="truncate mr-2">Venue: <strong className="text-[#F2E9D7]">{selectedTicket.venue}</strong></span>
+                    <span className="text-[#C8B78B] font-bold shrink-0">{selectedTicket.date}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* ─── Main Event Ticket Selector Cards (Desktop / Tablet View) ─── */}
+            <div
+              className={`hidden sm:grid mt-8 grid-cols-1 sm:grid-cols-2 md:grid-cols-3 ${
+                MAIN_GRID_COLS[mainCards.length] ?? 'lg:grid-cols-5'
+              } gap-3 sm:gap-4`}
+            >
+              {mainCards.map((t) => {
+                const isSelected =
+                  t.slug === selectedTicket.slug ||
+                  (Boolean(t.isSelectionGroup) && isSelectionTourActive)
+                const isDarkT = isDarkColor(t.color)
+
+                return (
+                  <button
+                    key={t.slug}
+                    onClick={() => {
+                      if (t.isSelectionGroup) {
+                        handleSelectTicket(firstCitySlug)
+                      } else {
+                        handleSelectTicket(t.slug)
+                      }
+                    }}
+                    className={`text-left p-4 border transition-all duration-300 relative flex flex-col justify-between min-h-[148px] group cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#191816] shadow-[0_0_24px_rgba(0,0,0,0.8)]'
+                        : 'bg-[#121110] border-white/5 hover:border-white/30 hover:bg-[#191816]'
+                    } ${t.isSoldOut ? 'opacity-65' : ''}`}
+                    style={{
+                      borderColor: isSelected ? (isDarkT ? '#F2E9D7' : t.color) : undefined,
+                      boxShadow: isSelected
+                        ? isDarkT
+                          ? '0 0 24px rgba(255,255,255,0.25)'
+                          : `0 0 24px ${t.color}40`
+                        : undefined,
+                    }}
+                  >
                     <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <img
-                          src={cityTicket.franchiseLogo}
-                          alt={cityTicket.city}
-                          className="w-12 h-12 sm:w-14 sm:h-14 object-contain filter drop-shadow-[0_4px_8px_rgba(0,0,0,0.8)] transition-transform duration-300 group-hover:scale-110"
-                        />
-                        {isCityActive && (
-                          <span className="w-2 h-2 rounded-full bg-[#C8B78B] animate-pulse" />
+                      <div className="flex items-center justify-between mb-2 gap-1.5">
+                        <span
+                          className="font-heading text-[9px] tracking-[0.16em] uppercase px-1.5 py-0.5 font-bold"
+                          style={{
+                            background: t.color,
+                            color: t.inkColor || (isDarkT ? '#F2E9D7' : '#1F2A30'),
+                            border: isDarkT ? '1px solid rgba(255,255,255,0.3)' : undefined,
+                          }}
+                        >
+                          {t.badgeLabel}
+                        </span>
+                        {t.isSoldOut ? (
+                          <span className="font-heading text-[9px] tracking-[0.14em] uppercase px-1.5 py-0.5 font-bold bg-[#DC2626]/20 text-[#F87171] border border-[#DC2626]/50">
+                            SOLD OUT
+                          </span>
+                        ) : (
+                          isSelected && (
+                            <span
+                              className="w-2 h-2 rounded-full animate-pulse"
+                              style={{ background: isDarkT ? '#FFFFFF' : t.color }}
+                            />
+                          )
                         )}
                       </div>
 
-                      <h4
-                        className={`font-heading text-xs sm:text-[13px] font-bold tracking-wider uppercase transition-colors ${
-                          isCityActive ? 'text-[#C8B78B]' : 'text-[#F2E9D7] group-hover:text-[#C8B78B]'
-                        }`}
+                      <h3
+                        className="font-heading text-xs sm:text-[13px] font-bold text-[#F2E9D7] tracking-wider uppercase transition-colors leading-snug"
+                        style={{
+                          color: isSelected ? (isDarkT ? '#FFFFFF' : t.color) : undefined,
+                        }}
                       >
-                        {cityTicket.city}
-                      </h4>
+                        {t.name}
+                      </h3>
 
-                      <p className="font-heading text-[10px] text-[#A7A095] tracking-wide uppercase mt-0.5">
-                        {cityTicket.franchiseName}
+                      <p className="mt-1 font-body text-[11px] text-[#A7A095] line-clamp-2 leading-tight">
+                        {t.description}
                       </p>
-
-                      <div className="mt-1.5 font-heading text-[10px] font-semibold text-[#C8B78B]/90 tracking-wider">
-                        {cityTicket.date}
-                      </div>
                     </div>
 
-                    <div className="mt-3 pt-2 border-t border-white/10 flex items-baseline justify-between">
-                      <span className="text-[10px] text-[#A7A095] line-through">
-                        {cityTicket.originalPrice}
+                    <div className="mt-3 pt-2.5 border-t border-white/10 flex items-baseline gap-2">
+                      {t.originalPrice && (
+                        <span className="text-xs text-[#A7A095] line-through font-medium">
+                          {t.originalPrice}
+                        </span>
+                      )}
+                      <span
+                        className="font-display text-xl sm:text-2xl font-bold"
+                        style={{ color: isDarkT ? '#FFFFFF' : t.color }}
+                      >
+                        {t.discountPrice}
                       </span>
-                      <span className="font-display text-base font-bold text-[#C8B78B]">
-                        {cityTicket.discountPrice}
-                      </span>
+                      {t.priceSuffix && (
+                        <span className="text-[9px] text-[#A7A095] tracking-wider uppercase">
+                          {t.priceSuffix}
+                        </span>
+                      )}
                     </div>
                   </button>
                 )
               })}
             </div>
-          </div>
-        )}
 
-        {/* ─── Premium Action Bar (Themed with Selected Ticket Color) ─── */}
-        <div
-          className="mt-8 p-4 bg-[#191816] border flex flex-wrap items-center justify-between gap-4 transition-colors"
-          style={{ borderColor: isDarkSelected ? 'rgba(255,255,255,0.25)' : `${ticketColor}60` }}
-        >
-          <div className="flex items-center gap-3">
-            <span
-              className="px-2.5 py-1 font-heading text-[10px] font-bold tracking-widest uppercase"
-              style={{
-                background: ticketColor,
-                color: ticketInk,
-                border: isDarkSelected ? '1px solid rgba(255,255,255,0.3)' : undefined,
-              }}
-            >
-              {selectedTicket.badgeLabel}
-            </span>
-            <div>
-              <span className="font-heading text-sm font-bold text-[#F2E9D7] uppercase tracking-wide block">
-                {selectedTicket.name} {selectedTicket.franchiseName && `— ${selectedTicket.franchiseName}`}
-              </span>
-              <span className="font-body text-xs text-[#A7A095]">
-                {selectedTicket.date} · {selectedTicket.venue}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-4">
-            {/* City Nav Pills when inside Selection Tour */}
-            {isSelectionTourActive && currentCityIndex >= 0 && (
-              <div className="hidden sm:flex items-center gap-1.5 border border-white/10 px-2.5 py-1 bg-[#121110]">
-                <button
-                  onClick={selectPrevCity}
-                  className="px-2 py-0.5 text-xs text-[#A7A095] hover:text-[#C8B78B] font-heading font-bold uppercase transition-colors cursor-pointer"
-                  title="Previous City"
-                >
-                  ← PREV
-                </button>
-                <span className="text-[10px] text-[#C8B78B] font-heading font-semibold px-1">
-                  {currentCityIndex + 1} / {SELECTION_SUBTICKETS.length}
-                </span>
-                <button
-                  onClick={selectNextCity}
-                  className="px-2 py-0.5 text-xs text-[#A7A095] hover:text-[#C8B78B] font-heading font-bold uppercase transition-colors cursor-pointer"
-                  title="Next City"
-                >
-                  NEXT →
-                </button>
-              </div>
-            )}
-
-            <div className="text-right">
-              <span className="block text-[10px] font-heading tracking-wider text-[#A7A095] uppercase">
-                PRICE
-              </span>
-              <span
-                className="font-display text-xl sm:text-2xl font-bold"
-                style={{ color: isDarkSelected ? '#FFFFFF' : ticketColor }}
-              >
-                {selectedTicket.discountPrice}{' '}
-                <span className="text-xs text-[#A7A095] line-through font-normal ml-1">
-                  {selectedTicket.originalPrice}
-                </span>
-              </span>
-            </div>
-
-            <button
-              onClick={() => setBookingSuccess(true)}
-              className="px-7 sm:px-9 py-3 font-heading text-xs sm:text-sm font-bold tracking-[0.2em] uppercase shadow-[0_4px_16px_rgba(0,0,0,0.4)] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
-              style={{
-                background: ticketColor,
-                color: ticketInk,
-                border: isDarkSelected ? '1px solid rgba(255,255,255,0.35)' : undefined,
-              }}
-            >
-              BOOK THIS PASS →
-            </button>
-          </div>
-        </div>
-
-        {/* Booking Notification Banner */}
-        {bookingSuccess && (
-          <div
-            className="mt-4 p-4 bg-[#191816] border flex items-center justify-between animate-fadeIn"
-            style={{ borderColor: isDarkSelected ? '#FFFFFF' : ticketColor }}
-          >
-            <div className="flex items-center gap-3">
-              <img
-                src={belLogo}
-                alt="BEL Official"
-                className="w-8 h-8 object-contain filter drop-shadow-[0_2px_8px_rgba(197,161,90,0.5)] shrink-0"
-              />
-              <div>
-                <span
-                  className="font-heading text-xs font-bold uppercase block"
-                  style={{ color: isDarkSelected ? '#FFFFFF' : ticketColor }}
-                >
-                  PASS RESERVED: {selectedTicket.name} ({selectedTicket.discountPrice})
-                </span>
-                <span className="font-body text-xs text-[#A7A095]">
-                  Your pass has been locked in for Boxing Entertainment League Season 1 · {selectedTicket.venue}.
-                </span>
-              </div>
-            </div>
-            <button
-              onClick={() => setBookingSuccess(false)}
-              className="text-xs font-heading tracking-widest text-[#A7A095] hover:text-[#F2E9D7] uppercase cursor-pointer"
-            >
-              ✕ Close
-            </button>
-          </div>
-        )}
-
-        {/* ─── Exact BEL Ticket Template (Single or All 6 Subtickets View) ─── */}
-        {!viewAllSubtickets ? (
-          /* Single Ticket Interactive Preview */
-          <div
-            ref={wrapRef}
-            className="mt-6 w-full overflow-hidden flex justify-center"
-            style={{ height: 577 * scale + 8 }}
-          >
-            <BelTicket ticket={selectedTicket} scale={scale} />
-          </div>
-        ) : (
-          /* Stacked View: All 6 City Subtickets in Exact Same Format */
-          <div className="mt-8 space-y-12">
-            <div className="flex items-center justify-between pb-3 border-b border-[#C8B78B]/30">
-              <span className="font-heading text-sm font-bold tracking-[0.2em] text-[#C8B78B] uppercase">
-                ALL 6 SELECTION TOUR SUBTICKETS · EXACT SAME BEL FORMAT
-              </span>
-              <button
-                onClick={() => setViewAllSubtickets(false)}
-                className="text-xs font-heading text-[#A7A095] hover:text-[#F2E9D7] uppercase tracking-wider cursor-pointer"
-              >
-                ✕ Switch to Single View
-              </button>
-            </div>
-
-            {SELECTION_SUBTICKETS.map((cityTicket, idx) => (
-              <div key={cityTicket.id} className="space-y-3">
-                <div className="flex items-center justify-between px-2">
-                  <div className="flex items-center gap-3">
-                    <span className="font-display text-lg text-[#C8B78B]">
-                      0{idx + 1}.
+            {/* ─── Selection Tour City Subtickets Sub-Bar (Desktop / Tablet View) ─── */}
+            {isSelectionTourActive && selectionCities.length > 0 && (
+              <div className="hidden sm:block mt-6 border border-[#C8B78B]/40 bg-[#161513] p-4 sm:p-5 transition-all duration-300">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-2 h-2 rounded-full bg-[#C8B78B] animate-pulse" />
+                    <span className="font-heading text-xs font-bold tracking-[0.22em] text-[#C8B78B] uppercase">
+                      SEASON {activeSeason} SELECTION TOUR · {selectionCities.length} CITY SUBTICKETS
                     </span>
-                    <span className="font-heading text-sm font-bold uppercase tracking-wider text-[#F2E9D7]">
-                      {cityTicket.city} ({cityTicket.franchiseName})
-                    </span>
-                    <span className="font-body text-xs text-[#A7A095]">
-                      · {cityTicket.date} · {cityTicket.venue}
+                    <span className="hidden md:inline font-heading text-[10px] tracking-wider text-[#A7A095] uppercase border-l border-white/15 pl-2.5">
+                      {minCityPriceLabel ? `${minCityPriceLabel} PASS · ` : ''}EXACT SAME BEL FORMAT
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-3">
-                    <span className="font-display text-lg font-bold text-[#C8B78B]">
-                      {cityTicket.discountPrice}{' '}
-                      <span className="text-xs text-[#A7A095] line-through font-normal">
-                        {cityTicket.originalPrice}
-                      </span>
-                    </span>
+                  <div className="flex items-center gap-2 self-start sm:self-auto">
                     <button
-                      onClick={() => {
-                        handleSelectTicket(cityTicket.id)
-                        setViewAllSubtickets(false)
-                        setBookingSuccess(true)
-                      }}
-                      className="border border-[#C8B78B] bg-[#C8B78B]/10 hover:bg-[#C8B78B] hover:text-[#0B0B0A] px-4 py-1.5 font-heading text-xs font-bold tracking-wider uppercase transition-colors cursor-pointer"
+                      onClick={() => setViewAllSubtickets(!viewAllSubtickets)}
+                      className="border border-[#C8B78B]/60 bg-[#C8B78B]/10 px-3 py-1.5 font-heading text-[10px] sm:text-[11px] font-bold tracking-[0.16em] text-[#C8B78B] uppercase hover:bg-[#C8B78B] hover:text-[#0B0B0A] transition-colors cursor-pointer"
                     >
-                      BOOK THIS PASS →
+                      {viewAllSubtickets
+                        ? '← SINGLE TICKET VIEW'
+                        : `VIEW ALL ${selectionCities.length} CITY PASSES →`}
                     </button>
                   </div>
                 </div>
 
-                <div
-                  className="w-full overflow-hidden flex justify-center"
-                  style={{ height: 577 * scale + 8 }}
-                >
-                  <BelTicket ticket={cityTicket} scale={scale} />
+                {/* City Cards Grid */}
+                <div className="mt-3.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
+                  {selectionCities.map((cityTicket) => {
+                    const isCityActive = selectedTicket.slug === cityTicket.slug
+                    return (
+                      <button
+                        key={cityTicket.slug}
+                        onClick={() => handleSelectTicket(cityTicket.slug)}
+                        className={`text-left p-3 border transition-all duration-300 relative flex flex-col justify-between group cursor-pointer ${
+                          isCityActive
+                            ? 'bg-[#22201D] border-[#C8B78B] shadow-[0_0_16px_rgba(200,183,139,0.35)]'
+                            : 'bg-[#121110] border-white/10 hover:border-[#C8B78B]/50 hover:bg-[#1a1917]'
+                        } ${cityTicket.isSoldOut ? 'opacity-65' : ''}`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between mb-2">
+                            {cityTicket.franchiseLogo && (
+                              <img
+                                src={cityTicket.franchiseLogo}
+                                alt={cityTicket.city}
+                                className="w-12 h-12 sm:w-14 sm:h-14 object-contain filter drop-shadow-[0_4px_8px_rgba(0,0,0,0.8)] transition-transform duration-300 group-hover:scale-110"
+                              />
+                            )}
+                            {cityTicket.isSoldOut ? (
+                              <span className="font-heading text-[8.5px] tracking-[0.12em] uppercase px-1.5 py-0.5 font-bold bg-[#DC2626]/20 text-[#F87171] border border-[#DC2626]/50">
+                                SOLD OUT
+                              </span>
+                            ) : (
+                              isCityActive && (
+                                <span className="w-2 h-2 rounded-full bg-[#C8B78B] animate-pulse" />
+                              )
+                            )}
+                          </div>
+
+                          <h4
+                            className={`font-heading text-xs sm:text-[13px] font-bold tracking-wider uppercase transition-colors ${
+                              isCityActive ? 'text-[#C8B78B]' : 'text-[#F2E9D7] group-hover:text-[#C8B78B]'
+                            }`}
+                          >
+                            {cityTicket.city}
+                          </h4>
+
+                          {cityTicket.franchiseName && (
+                            <p className="font-heading text-[10px] text-[#A7A095] tracking-wide uppercase mt-0.5">
+                              {cityTicket.franchiseName}
+                            </p>
+                          )}
+
+                          <div className="mt-1.5 font-heading text-[10px] font-semibold text-[#C8B78B]/90 tracking-wider">
+                            {cityTicket.date}
+                          </div>
+                        </div>
+
+                        <div className="mt-3 pt-2 border-t border-white/10 flex items-baseline justify-between">
+                          {cityTicket.originalPrice ? (
+                            <span className="text-[10px] text-[#A7A095] line-through">
+                              {cityTicket.originalPrice}
+                            </span>
+                          ) : (
+                            <span />
+                          )}
+                          <span className="font-display text-base font-bold text-[#C8B78B]">
+                            {cityTicket.discountPrice}
+                          </span>
+                        </div>
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
-            ))}
-          </div>
+            )}
+
+            {/* ─── Premium Action Bar (Themed with Selected Ticket Color) ─── */}
+            <div
+              className="mt-8 p-4 bg-[#191816] border flex flex-wrap items-center justify-between gap-4 transition-colors"
+              style={{ borderColor: isDarkSelected ? 'rgba(255,255,255,0.25)' : `${ticketColor}60` }}
+            >
+              <div className="flex items-center gap-3">
+                <span
+                  className="px-2.5 py-1 font-heading text-[10px] font-bold tracking-widest uppercase"
+                  style={{
+                    background: ticketColor,
+                    color: ticketInk,
+                    border: isDarkSelected ? '1px solid rgba(255,255,255,0.3)' : undefined,
+                  }}
+                >
+                  {selectedTicket.isSoldOut ? 'SOLD OUT' : selectedTicket.badgeLabel}
+                </span>
+                <div>
+                  <span className="font-heading text-sm font-bold text-[#F2E9D7] uppercase tracking-wide block">
+                    {selectedTicket.name} {selectedTicket.franchiseName && `— ${selectedTicket.franchiseName}`}
+                  </span>
+                  <span className="font-body text-xs text-[#A7A095]">
+                    {selectedTicket.date} · {selectedTicket.venue}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-4">
+                {/* City Nav Pills when inside Selection Tour */}
+                {isSelectionTourActive && currentCityIndex >= 0 && (
+                  <div className="hidden sm:flex items-center gap-1.5 border border-white/10 px-2.5 py-1 bg-[#121110]">
+                    <button
+                      onClick={selectPrevCity}
+                      className="px-2 py-0.5 text-xs text-[#A7A095] hover:text-[#C8B78B] font-heading font-bold uppercase transition-colors cursor-pointer"
+                      title="Previous City"
+                    >
+                      ← PREV
+                    </button>
+                    <span className="text-[10px] text-[#C8B78B] font-heading font-semibold px-1">
+                      {currentCityIndex + 1} / {selectionCities.length}
+                    </span>
+                    <button
+                      onClick={selectNextCity}
+                      className="px-2 py-0.5 text-xs text-[#A7A095] hover:text-[#C8B78B] font-heading font-bold uppercase transition-colors cursor-pointer"
+                      title="Next City"
+                    >
+                      NEXT →
+                    </button>
+                  </div>
+                )}
+
+                <div className="text-right">
+                  <span className="block text-[10px] font-heading tracking-wider text-[#A7A095] uppercase">
+                    PRICE
+                  </span>
+                  <span
+                    className="font-display text-xl sm:text-2xl font-bold"
+                    style={{ color: isDarkSelected ? '#FFFFFF' : ticketColor }}
+                  >
+                    {selectedTicket.discountPrice}{' '}
+                    {selectedTicket.originalPrice && (
+                      <span className="text-xs text-[#A7A095] line-through font-normal ml-1">
+                        {selectedTicket.originalPrice}
+                      </span>
+                    )}
+                  </span>
+                </div>
+
+                <button
+                  disabled={selectedTicket.isSoldOut}
+                  onClick={() => {
+                    if (!selectedTicket.isSoldOut) setBookingSuccess(true)
+                  }}
+                  className={`px-7 sm:px-9 py-3 font-heading text-xs sm:text-sm font-bold tracking-[0.2em] uppercase shadow-[0_4px_16px_rgba(0,0,0,0.4)] transition-all ${
+                    selectedTicket.isSoldOut
+                      ? 'opacity-50 cursor-not-allowed'
+                      : 'hover:brightness-110 active:scale-95 cursor-pointer'
+                  }`}
+                  style={{
+                    background: ticketColor,
+                    color: ticketInk,
+                    border: isDarkSelected ? '1px solid rgba(255,255,255,0.35)' : undefined,
+                  }}
+                >
+                  {selectedTicket.isSoldOut ? 'SOLD OUT' : 'BOOK THIS PASS →'}
+                </button>
+              </div>
+            </div>
+
+            {/* Booking Notification Banner */}
+            {bookingSuccess && !selectedTicket.isSoldOut && (
+              <div
+                className="mt-4 p-4 bg-[#191816] border flex items-center justify-between animate-fadeIn"
+                style={{ borderColor: isDarkSelected ? '#FFFFFF' : ticketColor }}
+              >
+                <div className="flex items-center gap-3">
+                  <img
+                    src={belLogo}
+                    alt="BEL Official"
+                    className="w-8 h-8 object-contain filter drop-shadow-[0_2px_8px_rgba(197,161,90,0.5)] shrink-0"
+                  />
+                  <div>
+                    <span
+                      className="font-heading text-xs font-bold uppercase block"
+                      style={{ color: isDarkSelected ? '#FFFFFF' : ticketColor }}
+                    >
+                      PASS RESERVED: {selectedTicket.name} ({selectedTicket.discountPrice})
+                    </span>
+                    <span className="font-body text-xs text-[#A7A095]">
+                      Your pass has been locked in for Boxing Entertainment League Season {activeSeason} · {selectedTicket.venue}.
+                    </span>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setBookingSuccess(false)}
+                  className="text-xs font-heading tracking-widest text-[#A7A095] hover:text-[#F2E9D7] uppercase cursor-pointer"
+                >
+                  ✕ Close
+                </button>
+              </div>
+            )}
+
+            {/* ─── Exact BEL Ticket Template (Single or All Subtickets View) ─── */}
+            {!viewAllSubtickets ? (
+              /* Single Ticket Interactive Preview */
+              <div
+                ref={wrapRef}
+                className="mt-6 w-full overflow-hidden flex justify-center"
+                style={{ height: 577 * scale + 8 }}
+              >
+                <BelTicket ticket={selectedTicket} scale={scale} />
+              </div>
+            ) : (
+              /* Stacked View: All City Subtickets in Exact Same Format */
+              <div className="mt-8 space-y-12">
+                <div className="flex items-center justify-between pb-3 border-b border-[#C8B78B]/30">
+                  <span className="font-heading text-sm font-bold tracking-[0.2em] text-[#C8B78B] uppercase">
+                    ALL {selectionCities.length} SELECTION TOUR SUBTICKETS · EXACT SAME BEL FORMAT
+                  </span>
+                  <button
+                    onClick={() => setViewAllSubtickets(false)}
+                    className="text-xs font-heading text-[#A7A095] hover:text-[#F2E9D7] uppercase tracking-wider cursor-pointer"
+                  >
+                    ✕ Switch to Single View
+                  </button>
+                </div>
+
+                {selectionCities.map((cityTicket, idx) => (
+                  <div key={cityTicket.slug} className="space-y-3">
+                    <div className="flex items-center justify-between px-2">
+                      <div className="flex items-center gap-3">
+                        <span className="font-display text-lg text-[#C8B78B]">
+                          0{idx + 1}.
+                        </span>
+                        <span className="font-heading text-sm font-bold uppercase tracking-wider text-[#F2E9D7]">
+                          {cityTicket.city}{cityTicket.franchiseName ? ` (${cityTicket.franchiseName})` : ''}
+                        </span>
+                        <span className="font-body text-xs text-[#A7A095]">
+                          · {cityTicket.date} · {cityTicket.venue}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <span className="font-display text-lg font-bold text-[#C8B78B]">
+                          {cityTicket.discountPrice}{' '}
+                          {cityTicket.originalPrice && (
+                            <span className="text-xs text-[#A7A095] line-through font-normal">
+                              {cityTicket.originalPrice}
+                            </span>
+                          )}
+                        </span>
+                        <button
+                          disabled={cityTicket.isSoldOut}
+                          onClick={() => {
+                            if (cityTicket.isSoldOut) return
+                            handleSelectTicket(cityTicket.slug)
+                            setViewAllSubtickets(false)
+                            setBookingSuccess(true)
+                          }}
+                          className={`border border-[#C8B78B] bg-[#C8B78B]/10 px-4 py-1.5 font-heading text-xs font-bold tracking-wider uppercase transition-colors ${
+                            cityTicket.isSoldOut
+                              ? 'opacity-50 cursor-not-allowed text-[#A7A095]'
+                              : 'hover:bg-[#C8B78B] hover:text-[#0B0B0A] cursor-pointer'
+                          }`}
+                        >
+                          {cityTicket.isSoldOut ? 'SOLD OUT' : 'BOOK THIS PASS →'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div
+                      className="w-full overflow-hidden flex justify-center"
+                      style={{ height: 577 * scale + 8 }}
+                    >
+                      <BelTicket ticket={cityTicket} scale={scale} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </main>
     </div>
