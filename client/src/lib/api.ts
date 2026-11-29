@@ -48,6 +48,27 @@ export interface OrderStatus {
   tickets: { code: string; status: string; ticketUrl: string }[]
 }
 
+export interface TicketView {
+  code: string
+  status: 'valid' | 'used' | 'void'
+  holderName: string
+  usedAt: string | null
+  ticketType: string
+  event: {
+    title: string
+    venue: string
+    city: string
+    startsAt: string
+    heroImage: string | null
+  }
+}
+
+export type ScanResult =
+  | { result: 'VALID'; holderName: string; ticketType: string; event: string }
+  | { result: 'ALREADY_USED'; usedAt: string | null; holderName: string }
+  | { result: 'INVALID'; reason: 'NO_SUCH_TICKET' }
+  | { result: 'VOID'; holderName: string }
+
 class ApiError extends Error {
   status: number
   code: string
@@ -84,15 +105,19 @@ export const api = {
 
   getOrder: (id: string) => request<OrderStatus>(`/orders/${encodeURIComponent(id)}`),
 
-  getTicket: (code: string) =>
-    request<{
-      code: string
-      status: 'valid' | 'used' | 'void'
-      holderName: string
-      usedAt: string | null
-      ticketType: string
-      event: { title: string; venue: string; city: string; startsAt: string; heroImage: string | null }
-    }>(`/t/${encodeURIComponent(code)}`),
+  getTicket: (code: string) => request<TicketView>(`/t/${encodeURIComponent(code)}`),
+
+  scanTicket: (code: string, token: string, staffId = 'gate') => {
+    const trimmedStaff = staffId.trim() || 'gate'
+    return request<ScanResult>('/admin/scan', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'x-staff-id': trimmedStaff,
+      },
+      body: JSON.stringify({ code }),
+    })
+  },
 }
 
 export { ApiError }

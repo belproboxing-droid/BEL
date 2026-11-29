@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import Lenis from 'lenis'
 import 'lenis/dist/lenis.css'
 import { gsap } from 'gsap'
@@ -13,21 +13,50 @@ import Sponsorship from './components/Sponsorship'
 import Contact from './components/Contact'
 import Footer from './components/Footer'
 import TicketsPage from './pages/TicketsPage'
+import TicketPage from './pages/TicketPage'
 import RoundSignalTransition, {
   type RoundSignalTransitionHandle,
 } from './components/RoundSignalTransition'
 
+const ScanPage = lazy(() => import('./pages/ScanPage'))
+
 gsap.registerPlugin(ScrollTrigger)
+
+type AppRoute = 'home' | 'tickets' | 'ticket' | 'scan'
 
 function isTicketRoute(): boolean {
   const hash = window.location.hash
   return hash.startsWith('#/tickets') || window.location.pathname === '/tickets'
 }
 
+function extractTicketCode(): string {
+  const hash = window.location.hash
+  if (hash.startsWith('#/t/')) {
+    return decodeURIComponent(hash.slice(4).split(/[?#]/)[0] ?? '').trim().toUpperCase()
+  }
+  const path = window.location.pathname
+  if (path.startsWith('/t/')) {
+    return decodeURIComponent(path.slice(3).split(/[?#]/)[0] ?? '').trim().toUpperCase()
+  }
+  return ''
+}
+
+function resolveRoute(): AppRoute {
+  const hash = window.location.hash
+  const path = window.location.pathname
+  if (hash.startsWith('#/tickets')) return 'tickets'
+  if (hash === '#/t' || hash.startsWith('#/t/')) return 'ticket'
+  if (hash === '#/scan' || hash.startsWith('#/scan/') || hash.startsWith('#/scan?')) return 'scan'
+  if (hash === '#top') return 'home'
+  if (isTicketRoute()) return 'tickets'
+  if (path === '/t' || path.startsWith('/t/')) return 'ticket'
+  if (path === '/scan' || path.startsWith('/scan/')) return 'scan'
+  return 'home'
+}
+
 export default function App() {
-  const [route, setRoute] = useState<'home' | 'tickets'>(() =>
-    isTicketRoute() ? 'tickets' : 'home'
-  )
+  const [route, setRoute] = useState<AppRoute>(() => resolveRoute())
+  const [ticketCode, setTicketCode] = useState<string>(() => extractTicketCode())
   const transitionRef = useRef<RoundSignalTransitionHandle>(null)
   const isTransitioningRef = useRef(false)
   const lenisRef = useRef<Lenis | null>(null)
@@ -186,11 +215,17 @@ export default function App() {
     const onHashChange = () => {
       if (isTransitioningRef.current) return
 
-      const nextIsTickets = isTicketRoute()
-      if (nextIsTickets && route === 'home') {
+      const nextRoute = resolveRoute()
+      if (nextRoute === 'tickets' && route === 'home') {
         navigateToTickets(window.location.hash || '#/tickets')
-      } else if (!nextIsTickets && route === 'tickets') {
+      } else if (nextRoute === 'home' && route === 'tickets') {
         navigateToHome()
+      } else if (nextRoute !== route || nextRoute === 'ticket') {
+        setRoute(nextRoute)
+        if (nextRoute === 'ticket') {
+          setTicketCode(extractTicketCode())
+        }
+        window.scrollTo(0, 0)
       }
     }
 
@@ -203,7 +238,11 @@ export default function App() {
     const title =
       route === 'tickets'
         ? 'Official Event Tickets | Boxing Entertainment League (BEL)'
-        : 'Boxing Entertainment League (BEL) | Official Website'
+        : route === 'ticket'
+          ? 'Your Official Pass | Boxing Entertainment League (BEL)'
+          : route === 'scan'
+            ? 'Gate Scanner | Boxing Entertainment League (BEL)'
+            : 'Boxing Entertainment League (BEL) | Official Website'
     const description =
       route === 'tickets'
         ? 'Book official passes for Boxing Entertainment League (BEL) Season 1 events — Inauguration, New Year Party, Training Camp, 6-City Selection Tour, and Grand Finale.'
@@ -251,6 +290,18 @@ export default function App() {
       <RoundSignalTransition ref={transitionRef} />
       {route === 'tickets' ? (
         <TicketsPage onNavigateHome={navigateToHome} />
+      ) : route === 'ticket' ? (
+        <TicketPage code={ticketCode} onNavigateHome={navigateToHome} />
+      ) : route === 'scan' ? (
+        <Suspense
+          fallback={
+            <div className="min-h-screen bg-[#0B0B0A] text-[#F2E9D7] flex items-center justify-center font-heading text-sm font-bold uppercase tracking-[0.2em]">
+              Loading Gate Scanner…
+            </div>
+          }
+        >
+          <ScanPage onNavigateHome={navigateToHome} />
+        </Suspense>
       ) : (
         <div className="relative min-h-screen bg-[#0B0B0A] text-[#F2E9D7] selection:bg-[#C5A15A] selection:text-[#0B0B0A]">
           <Navbar />
