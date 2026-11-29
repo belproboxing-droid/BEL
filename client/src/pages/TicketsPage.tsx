@@ -344,6 +344,26 @@ function formatEventDate(iso: string): string {
     .toUpperCase()
 }
 
+const LOW_STOCK_RATIO = 0.2
+const CRITICAL_STOCK_RATIO = 0.05
+
+function remainingLabel(remaining: number): string {
+  return `${remaining.toLocaleString('en-IN')} LEFT`
+}
+
+function capacityOf(view: EventTicketView): number {
+  return view.ticketTypes.reduce((sum, t) => sum + Math.max(0, t.capacity), 0)
+}
+
+/** Count colour: red when nearly gone, amber when low, muted otherwise. */
+function stockColor(remaining: number, capacity: number): string {
+  if (capacity <= 0) return '#A7A095'
+  const ratio = remaining / capacity
+  if (ratio <= CRITICAL_STOCK_RATIO) return '#F87171'
+  if (ratio <= LOW_STOCK_RATIO) return '#F59E0B'
+  return '#A7A095'
+}
+
 function toEventTicketView(event: EventDto): EventTicketView {
   const season = getSeasonFromEvent(event)
   const meta = SLUG_VISUAL_META[event.slug] ?? DEFAULT_VISUAL_META
@@ -1474,6 +1494,15 @@ export default function TicketsPage({
                       <p className="mt-1 font-body text-[11px] text-[#A7A095] line-clamp-2 leading-tight">
                         {t.description}
                       </p>
+
+                      {!t.isSelectionGroup && !t.isSoldOut && t.totalRemaining > 0 && (
+                        <span
+                          className="mt-1.5 inline-block font-heading text-[9px] font-bold tracking-[0.16em] uppercase"
+                          style={{ color: stockColor(t.totalRemaining, capacityOf(t)) }}
+                        >
+                          {remainingLabel(t.totalRemaining)}
+                        </span>
+                      )}
                     </div>
 
                     <div className="mt-3 pt-2.5 border-t border-white/10 flex items-baseline gap-2">
@@ -1576,6 +1605,15 @@ export default function TicketsPage({
                           <div className="mt-1.5 font-heading text-[10px] font-semibold text-[#C8B78B]/90 tracking-wider">
                             {cityTicket.date}
                           </div>
+
+                          {!cityTicket.isSoldOut && cityTicket.totalRemaining > 0 && (
+                            <span
+                              className="mt-1 inline-block font-heading text-[9px] font-bold tracking-[0.14em] uppercase"
+                              style={{ color: stockColor(cityTicket.totalRemaining, capacityOf(cityTicket)) }}
+                            >
+                              {remainingLabel(cityTicket.totalRemaining)}
+                            </span>
+                          )}
                         </div>
 
                         <div className="mt-3 pt-2 border-t border-white/10 flex items-baseline justify-between">
@@ -1620,6 +1658,19 @@ export default function TicketsPage({
                   <span className="font-body text-xs text-[#A7A095]">
                     {selectedTicket.date} · {selectedTicket.venue}
                   </span>
+                  {!selectedTicket.isSoldOut &&
+                    !selectedTicket.isSelectionGroup &&
+                    selectedTicket.totalRemaining > 0 && (
+                      <span
+                        className="mt-0.5 block font-heading text-[10px] font-bold tracking-[0.16em] uppercase"
+                        style={{
+                          color: stockColor(selectedTicket.totalRemaining, capacityOf(selectedTicket)),
+                        }}
+                      >
+                        {remainingLabel(selectedTicket.totalRemaining)} ·{' '}
+                        {selectedTicket.ticketTypes[0]?.name ?? 'PASS'}
+                      </span>
+                    )}
                 </div>
               </div>
 
