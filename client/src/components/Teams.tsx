@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import bagImgSrc from '../assets/images/bag-red-transparent.webp'
 import belLogo from '../assets/images/bel-logo.webp'
-import chennaiLogo from '../assets/images/ChennaiCaptains.PNG'
-import kovaiLogo from '../assets/images/KovaiKings.PNG'
-import salemLogo from '../assets/images/SalemSoilders.PNG'
-import maduraiLogo from '../assets/images/MaduraiMavericks.PNG'
-import kumariLogo from '../assets/images/KumariKnights.PNG'
-import trichyLogo from '../assets/images/TrichyTitans.PNG'
+import chennaiLogo from '../assets/images/ChennaiCaptains.webp'
+import kovaiLogo from '../assets/images/KovaiKings.webp'
+import salemLogo from '../assets/images/SalemSoilders.webp'
+import maduraiLogo from '../assets/images/MaduraiMavericks.webp'
+import kumariLogo from '../assets/images/KumariKnights.webp'
+import trichyLogo from '../assets/images/TrichyTitans.webp'
 import { ScrollTypeSection, ScrollTypeText } from './ScrollTypeReveal'
 
 const franchises = [

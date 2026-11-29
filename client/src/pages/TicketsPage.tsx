@@ -1,27 +1,27 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { api, type EventDto, type TicketType } from '../lib/api'
-import grandLaunchFightBg from '../assets/images/grand-launch-fight.png'
-import partyBg from '../assets/images/new-year-party.jpg'
-import trainingBg from '../assets/images/training-sparring.png'
-import ticketsBg from '../assets/images/tickets-arena-bg.jpg'
-import finaleFightBg from '../assets/images/finale-fight.png'
+import grandLaunchFightBg from '../assets/images/grand-launch-fight.webp'
+import partyBg from '../assets/images/new-year-party.webp'
+import trainingBg from '../assets/images/training-sparring.webp'
+import ticketsBg from '../assets/images/tickets-arena-bg.webp'
+import finaleFightBg from '../assets/images/finale-fight.webp'
 import belLogo from '../assets/images/bel-logo.webp'
 
 // Franchise Logos for 6 Selection Tour Subtickets
-import chennaiLogo from '../assets/images/ChennaiCaptains.PNG'
-import maduraiLogo from '../assets/images/MaduraiMavericks.PNG'
-import trichyLogo from '../assets/images/TrichyTitans.PNG'
-import salemLogo from '../assets/images/SalemSoilders.PNG'
-import kumariLogo from '../assets/images/KumariKnights.PNG'
-import kovaiLogo from '../assets/images/KovaiKings.PNG'
+import chennaiLogo from '../assets/images/ChennaiCaptains.webp'
+import maduraiLogo from '../assets/images/MaduraiMavericks.webp'
+import trichyLogo from '../assets/images/TrichyTitans.webp'
+import salemLogo from '../assets/images/SalemSoilders.webp'
+import kumariLogo from '../assets/images/KumariKnights.webp'
+import kovaiLogo from '../assets/images/KovaiKings.webp'
 
 // City Background Images for Selection Tour Subtickets
-import chennaiBg from '../assets/images/Chennai.jpg'
+import chennaiBg from '../assets/images/Chennai.webp'
 import maduraiBg from '../assets/images/Madurai.webp'
 import trichyBg from '../assets/images/Trichy.webp'
-import salemBg from '../assets/images/Salem.png'
+import salemBg from '../assets/images/Salem.webp'
 import kanyakumariBg from '../assets/images/Kanyakumari.webp'
-import coimbatoreBg from '../assets/images/Coimbatore.jpg'
+import coimbatoreBg from '../assets/images/Coimbatore.webp'
 
 export type Season = 1 | 2
 

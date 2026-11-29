@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react'
-import beamSrc from '../assets/images/beam.png'
-import bellSrc from '../assets/images/bell.png'
-import chainSrc from '../assets/images/chain.png'
-import clapperSrc from '../assets/images/clapper.png'
+import beamSrc from '../assets/images/beam.webp'
+import bellSrc from '../assets/images/bell.webp'
+import chainSrc from '../assets/images/chain.webp'
+import clapperSrc from '../assets/images/clapper.webp'
 
 export default function HangingBell() {
   const stageRef = useRef<HTMLDivElement>(null)

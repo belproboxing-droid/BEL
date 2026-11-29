@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
-import boardImg from '../assets/images/board.png'
+import boardImg from '../assets/images/board.webp'
 import belLogo from '../assets/images/bel-logo.webp'
 
 export interface RoundSignalTransitionHandle {

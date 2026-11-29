@@ -1,4 +1,4 @@
-import ticketsBg from '../assets/images/tickets-arena-bg.jpg'
+import ticketsBg from '../assets/images/tickets-arena-bg.webp'
 import belLogo from '../assets/images/bel-logo.webp'
 import { ScrollTypeSection, ScrollTypeText } from './ScrollTypeReveal'
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import aboutCornerRing from '../assets/images/about-corner-ring.jpg'
+import aboutCornerRing from '../assets/images/about-corner-ring.webp'
 import { ScrollTypeSection, ScrollTypeText } from './ScrollTypeReveal'
 import './About.css'
 
