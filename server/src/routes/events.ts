@@ -9,6 +9,7 @@ interface EventRow {
   city: string
   starts_at: string
   status: string
+  season: number
   hero_image: string | null
   ticket_types: TicketTypeJson[]
 }
@@ -26,13 +27,14 @@ const CACHE_HEADER = 'public, s-maxage=10, stale-while-revalidate=30'
 function eventsSql(filter: string): string {
   return `
     select
-      e.id, e.slug, e.title, e.venue, e.city, e.starts_at, e.status, e.hero_image,
+      e.id, e.slug, e.title, e.venue, e.city, e.starts_at, e.status, e.season, e.hero_image,
       coalesce(
         json_agg(
           json_build_object(
             'id', t.id,
             'name', t.name,
             'pricePaise', t.price_paise,
+            'originalPricePaise', t.original_price_paise,
             'remaining', greatest(t.capacity - t.sold - t.held, 0),
             'capacity', t.capacity
           ) order by t.price_paise
@@ -56,6 +58,7 @@ function toApi(row: EventRow) {
     city: row.city,
     startsAt: row.starts_at,
     status: row.status,
+    season: row.season,
     heroImage: row.hero_image,
     ticketTypes: row.ticket_types,
   }

@@ -26,6 +26,7 @@ cp .env.example .env      # fill DATABASE_URL, Razorpay keys, ADMIN_TOKEN
 npm install
 npm run db:apply -- db/schema.sql
 npm run db:apply -- db/seed.sql
+npm run db:apply -- db/seed-season-2.sql
 ```
 
 ### 2. Run

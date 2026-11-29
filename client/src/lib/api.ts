@@ -4,6 +4,8 @@ export interface TicketType {
   id: string
   name: string
   pricePaise: number
+  /** Strike-through MRP in paise, or null when there is no discount. */
+  originalPricePaise: number | null
   remaining: number
   capacity: number
 }
@@ -16,6 +18,7 @@ export interface EventDto {
   city: string
   startsAt: string
   status: string
+  season: 1 | 2
   heroImage: string | null
   ticketTypes: TicketType[]
 }

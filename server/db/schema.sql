@@ -12,15 +12,19 @@ create table if not exists events (
   city        text not null,
   starts_at   timestamptz not null,
   status      text not null default 'on_sale',   -- draft | on_sale | sold_out | closed
+  season      smallint not null default 1,
   hero_image  text,
   created_at  timestamptz not null default now()
 );
 
+-- Idempotent migration for databases created before `season` existed.
+alter table events add column if not exists season smallint not null default 1;
 create table if not exists ticket_types (
   id           uuid primary key default gen_random_uuid(),
   event_id     uuid not null references events(id) on delete cascade,
   name         text not null,
   price_paise  integer not null check (price_paise >= 0),
+  original_price_paise integer check (original_price_paise >= price_paise),
   capacity     integer not null check (capacity > 0),
   sold         integer not null default 0 check (sold >= 0),
   held         integer not null default 0 check (held >= 0),
@@ -34,6 +38,9 @@ create table if not exists ticket_types (
 );
 
 create index if not exists ticket_types_event_idx on ticket_types (event_id);
+
+-- Idempotent migration for databases created before `original_price_paise` existed.
+alter table ticket_types add column if not exists original_price_paise integer;
 
 -- ─────────────────────────────────────────────────────────────
 -- Orders (an order starts life as a "hold", then becomes paid/expired)
