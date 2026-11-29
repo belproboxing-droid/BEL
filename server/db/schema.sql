@@ -119,3 +119,28 @@ create table if not exists audit_log (
 );
 
 create index if not exists audit_log_at_idx on audit_log (at desc);
+
+-- ─────────────────────────────────────────────────────────────
+-- Reporting view (read-only, no app code depends on it).
+-- Supabase's Table Editor shows ticket_types with only an event_id UUID,
+-- which is unreadable. This joins event + pass in one row for humans.
+-- It is NOT a source of truth: writes still go to ticket_types.
+-- ─────────────────────────────────────────────────────────────
+create or replace view v_pass_inventory as
+select e.season,
+       e.slug                       as event_slug,
+       e.title                      as event_title,
+       e.starts_at,
+       e.venue,
+       e.status                     as event_status,
+       t.id                         as ticket_type_id,
+       t.name                       as pass_name,
+       t.price_paise,
+       t.original_price_paise,
+       t.capacity,
+       t.sold,
+       t.held,
+       (t.capacity - t.sold - t.held) as remaining
+  from events e
+  join ticket_types t on t.event_id = e.id
+ order by e.season, e.starts_at, t.name;
