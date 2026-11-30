@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify'
-import { pool, withTransaction } from '../db.js'
+import { pool, withTransaction, type TxClient } from '../db.js'
 import { generateTicketCodes } from '../lib/codes.js'
 import {
   isValidWebhookSignature,
@@ -7,9 +7,28 @@ import {
   type RazorpayWebhookPayload,
 } from '../lib/razorpay.js'
 
-class SoldOutDuringConfirm extends Error {}
+interface PaymentInfo {
+  orderId: string
+  paymentId: string
+  amountPaise: number
+  currency: string
+  status: string
+}
 
-type ConfirmOutcome = 'confirmed' | 'already_confirmed' | 'unknown_order'
+type ConfirmResult =
+  | { outcome: 'confirmed'; orderId: string }
+  | { outcome: 'already_confirmed' }
+  | { outcome: 'already_refunding' }
+  | { outcome: 'unknown_order' }
+  | { outcome: 'payment_mismatch'; orderId: string; expectedAmountPaise: number }
+  | { outcome: 'refund_needed'; orderId: string; amountPaise: number }
+
+export interface WebhookRouteDeps {
+  db?: Pick<typeof pool, 'query'>
+  runInTransaction?: <T>(fn: (client: TxClient) => Promise<T>) => Promise<T>
+  refundInFull?: typeof refundInFull
+  isValidWebhookSignature?: typeof isValidWebhookSignature
+}
 
 /**
  * Turn a paid Razorpay order into tickets, atomically and idempotently.
@@ -18,24 +37,45 @@ type ConfirmOutcome = 'confirmed' | 'already_confirmed' | 'unknown_order'
  *  - Order still `held`   → normal case; move units from held to sold.
  *  - Order already `expired` → the cron released the seats while the customer
  *    was still paying. Never oversell: sell from genuinely free stock, and if
- *    there is none, throw SoldOutDuringConfirm so the caller refunds.
+ *    there is none, atomically mark the order `refund_pending` while holding
+ *    the FOR UPDATE lock so the caller refunds outside the transaction.
  */
-async function confirmOrder(razorpayOrderId: string, paymentId: string): Promise<ConfirmOutcome> {
-  return withTransaction(async (client) => {
+async function confirmOrder(
+  payment: PaymentInfo,
+  runInTransaction: <T>(fn: (client: TxClient) => Promise<T>) => Promise<T>,
+): Promise<ConfirmResult> {
+  return runInTransaction(async (client) => {
     const orderResult = await client.query<{
       id: string
       status: string
       buyer_name: string
+      amount_paise: number
     }>(
-      `select id, status, buyer_name from orders
+      `select id, status, buyer_name, amount_paise from orders
         where razorpay_order_id = $1
         for update`,
-      [razorpayOrderId],
+      [payment.orderId],
     )
     const order = orderResult.rows[0]
-    if (!order) return 'unknown_order'
-    if (order.status === 'paid') return 'already_confirmed'
-    if (order.status === 'refunded' || order.status === 'failed') return 'unknown_order'
+    if (!order) return { outcome: 'unknown_order' }
+
+    if (
+      payment.status !== 'captured' ||
+      payment.currency !== 'INR' ||
+      payment.amountPaise !== order.amount_paise
+    ) {
+      return {
+        outcome: 'payment_mismatch',
+        orderId: order.id,
+        expectedAmountPaise: order.amount_paise,
+      }
+    }
+
+    if (order.status === 'paid') return { outcome: 'already_confirmed' }
+    if (order.status === 'refund_pending' || order.status === 'refunded') {
+      return { outcome: 'already_refunding' }
+    }
+    if (order.status === 'failed') return { outcome: 'unknown_order' }
 
     const wasHeld = order.status === 'held'
 
@@ -43,6 +83,9 @@ async function confirmOrder(razorpayOrderId: string, paymentId: string): Promise
       `select ticket_type_id, qty from order_items where order_id = $1 order by ticket_type_id`,
       [order.id],
     )
+
+    await client.query('SAVEPOINT confirm_capacity')
+    let soldOut = false
 
     for (const item of items.rows) {
       const sql = wasHeld
@@ -56,8 +99,40 @@ async function confirmOrder(razorpayOrderId: string, paymentId: string): Promise
             returning id`
 
       const updated = await client.query(sql, [item.ticket_type_id, item.qty])
-      if (updated.rowCount === 0) throw new SoldOutDuringConfirm()
+      if (updated.rowCount === 0) {
+        soldOut = true
+        break
+      }
     }
+
+    if (soldOut) {
+      await client.query('ROLLBACK TO SAVEPOINT confirm_capacity')
+      await client.query('RELEASE SAVEPOINT confirm_capacity')
+
+      if (wasHeld) {
+        for (const item of items.rows) {
+          await client.query(
+            `update ticket_types
+                set held = greatest(held - $2, 0)
+              where id = $1`,
+            [item.ticket_type_id, item.qty],
+          )
+        }
+      }
+
+      // Persist refund intent BEFORE calling Razorpay so concurrent events or
+      // retries can never double-refund or issue tickets alongside a refund.
+      await client.query(
+        `update orders
+            set status = 'refund_pending', razorpay_payment_id = $2
+          where id = $1`,
+        [order.id, payment.paymentId],
+      )
+
+      return { outcome: 'refund_needed', orderId: order.id, amountPaise: order.amount_paise }
+    }
+
+    await client.query('RELEASE SAVEPOINT confirm_capacity')
 
     // One ticket row per human, each with its own single-use code.
     for (const item of items.rows) {
@@ -71,28 +146,19 @@ async function confirmOrder(razorpayOrderId: string, paymentId: string): Promise
 
     await client.query(
       `update orders set status = 'paid', razorpay_payment_id = $2, paid_at = now() where id = $1`,
-      [order.id, paymentId],
+      [order.id, payment.paymentId],
     )
 
-    return 'confirmed'
+    return { outcome: 'confirmed', orderId: order.id }
   })
 }
 
-/** Best-effort compensation when a payment landed but the seats were gone. */
-async function refundBecauseSoldOut(
-  razorpayOrderId: string,
-  paymentId: string,
-  amountPaise: number,
-): Promise<void> {
-  await refundInFull(paymentId, amountPaise, 'Seats sold out before payment confirmed')
-  await pool.query(
-    `update orders set status = 'refunded', razorpay_payment_id = $2
-      where razorpay_order_id = $1 and status <> 'paid'`,
-    [razorpayOrderId, paymentId],
-  )
-}
+export const webhookRoutes: FastifyPluginAsync<WebhookRouteDeps> = async (app, opts) => {
+  const db = opts.db ?? pool
+  const runInTransaction = opts.runInTransaction ?? withTransaction
+  const refund = opts.refundInFull ?? refundInFull
+  const verifySignature = opts.isValidWebhookSignature ?? isValidWebhookSignature
 
-export const webhookRoutes: FastifyPluginAsync = async (app) => {
   // Razorpay signs the raw bytes, so this scope must not JSON-parse the body.
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
     done(null, body)
@@ -106,9 +172,16 @@ export const webhookRoutes: FastifyPluginAsync = async (app) => {
       const header = request.headers['x-razorpay-signature']
       const signature = Array.isArray(header) ? header[0] : header
 
-      if (!isValidWebhookSignature(rawBody, signature)) {
+      if (!verifySignature(rawBody, signature)) {
         request.log.warn('razorpay webhook: bad signature')
         return reply.code(401).send({ error: 'INVALID_SIGNATURE' })
+      }
+
+      const eventIdHeader = request.headers['x-razorpay-event-id']
+      const eventId = (Array.isArray(eventIdHeader) ? eventIdHeader[0] : eventIdHeader)?.trim()
+      if (!eventId) {
+        request.log.warn('razorpay webhook: missing x-razorpay-event-id header')
+        return reply.code(400).send({ error: 'MISSING_EVENT_ID' })
       }
 
       let payload: RazorpayWebhookPayload
@@ -118,21 +191,29 @@ export const webhookRoutes: FastifyPluginAsync = async (app) => {
         return reply.code(400).send({ error: 'INVALID_JSON' })
       }
 
+      if (typeof payload?.event !== 'string' || !payload.event.trim()) {
+        return reply.code(400).send({ error: 'INVALID_EVENT' })
+      }
+
       // Idempotency gate. Insert-first, so a concurrent duplicate loses the race.
-      const seen = await pool.query(
+      const seen = await db.query(
         `insert into payment_events (id, type) values ($1, $2)
          on conflict (id) do nothing
          returning id`,
-        [payload.id, payload.event],
+        [eventId, payload.event],
       )
       if (seen.rowCount === 0) {
         return reply.code(200).send({ ok: true, duplicate: true })
       }
 
-      // Everything below can fail; if it does we forget the event id so that
+      // Any failure BEFORE calling Razorpay to refund releases the event id so
       // Razorpay's retry gets a genuine second attempt instead of a false "duplicate".
       const release = async () => {
-        await pool.query(`delete from payment_events where id = $1`, [payload.id])
+        try {
+          await db.query(`delete from payment_events where id = $1`, [eventId])
+        } catch (releaseError) {
+          request.log.error({ err: releaseError, eventId }, 'failed to release payment_events row')
+        }
       }
 
       if (payload.event !== 'payment.captured' && payload.event !== 'order.paid') {
@@ -140,25 +221,95 @@ export const webhookRoutes: FastifyPluginAsync = async (app) => {
       }
 
       const payment = payload.payload?.payment?.entity
-      if (!payment?.order_id) {
+      if (!payment?.order_id || !payment.id) {
         return reply.code(200).send({ ok: true, ignored: 'no_payment_entity' })
       }
 
+      let result: ConfirmResult
       try {
-        const outcome = await confirmOrder(payment.order_id, payment.id)
-        request.log.info({ razorpayOrderId: payment.order_id, outcome }, 'payment handled')
-        return reply.code(200).send({ ok: true, outcome })
+        result = await confirmOrder(
+          {
+            orderId: payment.order_id,
+            paymentId: payment.id,
+            amountPaise: payment.amount,
+            currency: payment.currency,
+            status: payment.status,
+          },
+          runInTransaction,
+        )
       } catch (error) {
-        if (error instanceof SoldOutDuringConfirm) {
-          await refundBecauseSoldOut(payment.order_id, payment.id, payment.amount)
-          request.log.warn({ razorpayOrderId: payment.order_id }, 'paid after expiry → auto-refunded')
-          return reply.code(200).send({ ok: true, outcome: 'refunded_sold_out' })
-        }
         await release()
-        request.log.error(error, 'confirming payment failed')
+        request.log.error({ err: error, eventId, razorpayOrderId: payment.order_id }, 'confirming payment failed')
         // 5xx makes Razorpay retry — exactly what we want.
         return reply.code(500).send({ error: 'CONFIRM_FAILED' })
       }
+
+      if (result.outcome === 'payment_mismatch') {
+        request.log.error(
+          {
+            orderId: result.orderId,
+            razorpayOrderId: payment.order_id,
+            paymentId: payment.id,
+            paymentStatus: payment.status,
+            paymentCurrency: payment.currency,
+            paymentAmountPaise: payment.amount,
+            expectedAmountPaise: result.expectedAmountPaise,
+          },
+          'ALERT: razorpay payment verification mismatch; tickets not issued',
+        )
+        return reply.code(200).send({ ok: true, outcome: 'payment_mismatch' })
+      }
+
+      if (result.outcome === 'refund_needed') {
+        // Refund intent (orders.status = 'refund_pending') is durably persisted.
+        // Call Razorpay outside the DB transaction; do not release payment_events
+        // once we reach the refund call so retries can never double-refund.
+        try {
+          await refund(payment.id, result.amountPaise, 'Seats sold out before payment confirmed')
+        } catch (refundError) {
+          request.log.error(
+            {
+              err: refundError,
+              orderId: result.orderId,
+              razorpayOrderId: payment.order_id,
+              paymentId: payment.id,
+              amountPaise: result.amountPaise,
+            },
+            'ALERT: razorpay auto-refund failed; order remains in refund_pending',
+          )
+          return reply.code(500).send({ error: 'REFUND_FAILED' })
+        }
+
+        try {
+          await db.query(
+            `update orders set status = 'refunded'
+              where id = $1 and status = 'refund_pending'`,
+            [result.orderId],
+          )
+        } catch (markError) {
+          request.log.error(
+            {
+              err: markError,
+              orderId: result.orderId,
+              razorpayOrderId: payment.order_id,
+              paymentId: payment.id,
+            },
+            'ALERT: razorpay refund succeeded but updating order to refunded failed',
+          )
+        }
+
+        request.log.warn(
+          { orderId: result.orderId, razorpayOrderId: payment.order_id, paymentId: payment.id },
+          'paid after expiry → auto-refunded',
+        )
+        return reply.code(200).send({ ok: true, outcome: 'refunded_sold_out' })
+      }
+
+      request.log.info(
+        { razorpayOrderId: payment.order_id, outcome: result.outcome },
+        'payment handled',
+      )
+      return reply.code(200).send({ ok: true, outcome: result.outcome })
     },
   )
 }

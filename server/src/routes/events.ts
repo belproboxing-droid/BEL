@@ -42,7 +42,11 @@ function eventsSql(filter: string): string {
         '[]'
       ) as ticket_types
     from events e
-    left join ticket_types t on t.event_id = e.id and t.active
+    left join ticket_types t
+           on t.event_id = e.id
+          and t.active
+          and (t.sale_start is null or t.sale_start <= now())
+          and (t.sale_end   is null or t.sale_end   >= now())
     where e.status in ('on_sale', 'sold_out') ${filter}
     group by e.id
     order by e.starts_at asc

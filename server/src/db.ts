@@ -8,12 +8,17 @@ import { env } from './env.js'
  */
 export const pool = new pg.Pool({
   connectionString: env.databaseUrl,
-  max: Number(process.env.PG_POOL_MAX ?? 10),
+  max: env.pgPoolMax,
   // Managed Postgres requires TLS, but with a provider CA we do not ship here.
   ssl: /localhost|127\.0\.0\.1/.test(env.databaseUrl) ? undefined : { rejectUnauthorized: false },
   // A stuck transaction must never hold a row lock indefinitely.
   statement_timeout: 5_000,
   idle_in_transaction_session_timeout: 10_000,
+})
+
+// Prevent idle Supavisor/Postgres disconnects from crashing the Node process.
+pool.on('error', (error) => {
+  console.error('[pg pool] idle client error', error)
 })
 
 export type TxClient = pg.PoolClient

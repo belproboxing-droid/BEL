@@ -19,6 +19,8 @@ const OrderBody = z.object({
     .max(6),
 })
 
+const OrderIdParam = z.string().uuid()
+
 class SoldOutError extends Error {
   constructor(public readonly ticketTypeId: string) {
     super('SOLD_OUT')
@@ -57,6 +59,15 @@ export const orderRoutes: FastifyPluginAsync = async (app) => {
         .map(([ticketTypeId, qty]) => ({ ticketTypeId, qty }))
         .sort((a, b) => a.ticketTypeId.localeCompare(b.ticketTypeId))
 
+      const exceeded = lines.find((line) => line.qty > 10)
+      if (exceeded) {
+        return reply.code(400).send({
+          error: 'QTY_LIMIT_EXCEEDED',
+          ticketTypeId: exceeded.ticketTypeId,
+          maxQty: 10,
+        })
+      }
+
       let created: { orderId: string; amountPaise: number; expiresAt: string } | null = null
 
       try {
@@ -70,6 +81,11 @@ export const orderRoutes: FastifyPluginAsync = async (app) => {
                   set held = held + $2
                 where id = $1
                   and active
+                  and exists (
+                    select 1 from events e
+                     where e.id = ticket_types.event_id
+                       and e.status = 'on_sale'
+                  )
                   and (sale_start is null or sale_start <= now())
                   and (sale_end   is null or sale_end   >= now())
                   and capacity - sold - held >= $2
@@ -109,17 +125,53 @@ export const orderRoutes: FastifyPluginAsync = async (app) => {
       if (!created) throw new Error('hold creation produced no order')
 
       // Razorpay is called OUTSIDE the transaction. Never hold a DB lock on a network call.
-      const rzpOrder = await razorpay.orders.create({
-        amount: created.amountPaise,
-        currency: 'INR',
-        receipt: created.orderId,
-        notes: { orderId: created.orderId, email },
-      })
+      let rzpOrder: { id: string }
+      try {
+        rzpOrder = await razorpay.orders.create({
+          amount: created.amountPaise,
+          currency: 'INR',
+          receipt: created.orderId,
+          notes: { orderId: created.orderId, email },
+        })
 
-      await pool.query(`update orders set razorpay_order_id = $2 where id = $1`, [
-        created.orderId,
-        rzpOrder.id,
-      ])
+        await pool.query(`update orders set razorpay_order_id = $2 where id = $1`, [
+          created.orderId,
+          rzpOrder.id,
+        ])
+      } catch (error) {
+        request.log.error(
+          { err: error, orderId: created.orderId },
+          'razorpay order creation failed; releasing held capacity',
+        )
+        try {
+          await withTransaction(async (client) => {
+            const flipped = await client.query<{ id: string }>(
+              `update orders
+                  set status = 'failed'
+                where id = $1
+                  and status = 'held'
+                returning id`,
+              [created.orderId],
+            )
+            if (flipped.rowCount === 0) return
+
+            for (const line of lines) {
+              await client.query(
+                `update ticket_types
+                    set held = greatest(held - $2, 0)
+                  where id = $1`,
+                [line.ticketTypeId, line.qty],
+              )
+            }
+          })
+        } catch (releaseError) {
+          request.log.error(
+            { err: releaseError, orderId: created.orderId },
+            'compensating hold release failed; expiry job will reclaim',
+          )
+        }
+        return reply.code(502).send({ error: 'PAYMENT_GATEWAY_ERROR' })
+      }
 
       return reply.code(201).send({
         orderId: created.orderId,
@@ -135,6 +187,11 @@ export const orderRoutes: FastifyPluginAsync = async (app) => {
 
   /** Polled by the checkout page while the webhook confirms payment. */
   app.get<{ Params: { id: string } }>('/orders/:id', async (request, reply) => {
+    const parsedId = OrderIdParam.safeParse(request.params.id)
+    if (!parsedId.success) {
+      return reply.code(400).send({ error: 'INVALID_ORDER_ID' })
+    }
+
     const order = await pool.query<{
       id: string
       status: string
@@ -143,7 +200,7 @@ export const orderRoutes: FastifyPluginAsync = async (app) => {
       buyer_name: string
       buyer_email: string
     }>(`select id, status, amount_paise, hold_expires_at, buyer_name, buyer_email from orders where id = $1`, [
-      request.params.id,
+      parsedId.data,
     ])
     const row = order.rows[0]
     if (!row) return reply.code(404).send({ error: 'ORDER_NOT_FOUND' })

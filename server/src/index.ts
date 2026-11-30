@@ -14,8 +14,9 @@ import { startExpiryJob } from './jobs/expiry.js'
 
 const app = Fastify({
   logger: { level: process.env.LOG_LEVEL ?? 'info' },
-  // Behind Railway/Cloudflare/Vercel, so client IPs come from X-Forwarded-For.
-  trustProxy: true,
+  // Trust only the configured proxy hop count (default 1) so clients cannot spoof X-Forwarded-For.
+  // Fastify 5 disables bare numeric trustProxy, so enforce the hop bound via a trust function.
+  trustProxy: env.trustProxyHops === 0 ? false : (_address, hop) => hop < env.trustProxyHops,
   bodyLimit: 256 * 1024,
 })
 
@@ -24,6 +25,7 @@ await app.register(cors, {
   origin: env.allowedOrigins,
   credentials: true,
   methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+  maxAge: 86400,
 })
 
 // Global ceiling. Individual routes tighten this further.
@@ -52,13 +54,22 @@ await app.register(ticketRoutes, { prefix: '/api' })
 await app.register(adminRoutes, { prefix: '/api' })
 await app.register(webhookRoutes)
 
-if (process.env.DISABLE_CRON !== '1') startExpiryJob()
+const expiryTimer = process.env.DISABLE_CRON !== '1' ? startExpiryJob() : null
 
+let shuttingDown = false
 const shutdown = async (signal: string) => {
+  if (shuttingDown) return
+  shuttingDown = true
   app.log.info(`${signal} received, shutting down`)
-  await app.close()
-  await pool.end()
-  process.exit(0)
+  if (expiryTimer) clearInterval(expiryTimer)
+  try {
+    await app.close()
+    await pool.end()
+    process.exit(0)
+  } catch (error) {
+    app.log.error(error, 'error during shutdown')
+    process.exit(1)
+  }
 }
 process.on('SIGTERM', () => void shutdown('SIGTERM'))
 process.on('SIGINT', () => void shutdown('SIGINT'))

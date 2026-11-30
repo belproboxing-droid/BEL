@@ -8,24 +8,43 @@ import { pool, withTransaction } from '../db.js'
 export async function expireHolds(): Promise<number> {
   return withTransaction(async (client) => {
     const expired = await client.query<{ id: string }>(
-      `update orders
+      `with doomed as (
+         select id
+           from orders
+          where status = 'held'
+            and hold_expires_at < now()
+          order by id
+          for update skip locked
+       )
+       update orders o
           set status = 'expired'
-        where status = 'held'
-          and hold_expires_at < now()
-        returning id`,
+         from doomed
+        where o.id = doomed.id
+       returning o.id`,
     )
     if (expired.rowCount === 0) return 0
 
     const ids = expired.rows.map((row) => row.id)
 
-    await client.query(
-      `update ticket_types t
-          set held = greatest(t.held - x.qty, 0)
-         from order_items x
-        where x.order_id = any($1::uuid[])
-          and t.id = x.ticket_type_id`,
+    // Aggregate across all expired orders per tier and lock ticket_types in
+    // deterministic ascending ticket_type_id order to match orders.ts/webhooks.ts.
+    const toRelease = await client.query<{ ticket_type_id: string; qty: number }>(
+      `select ticket_type_id, sum(qty)::int as qty
+         from order_items
+        where order_id = any($1::uuid[])
+        group by ticket_type_id
+        order by ticket_type_id`,
       [ids],
     )
+
+    for (const row of toRelease.rows) {
+      await client.query(
+        `update ticket_types
+            set held = greatest(held - $2, 0)
+          where id = $1`,
+        [row.ticket_type_id, row.qty],
+      )
+    }
 
     return expired.rowCount ?? 0
   })

@@ -17,6 +17,12 @@ function isAdmin(request: FastifyRequest): boolean {
 }
 
 const ScanBody = z.object({ code: z.string().trim().min(6).max(24) })
+const OrdersQuery = z.object({
+  limit: z.preprocess(
+    (v) => (v === undefined || v === '' ? undefined : v),
+    z.coerce.number().int().min(1).max(200).default(50),
+  ),
+})
 
 export const adminRoutes: FastifyPluginAsync = async (app) => {
   app.addHook('onRequest', async (request, reply) => {
@@ -88,12 +94,16 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     return rows
   })
 
-  app.get<{ Querystring: { limit?: string } }>('/admin/orders', async (request) => {
-    const limit = Math.min(Number(request.query.limit ?? 50), 200)
+  app.get('/admin/orders', async (request, reply) => {
+    const parsed = OrdersQuery.safeParse(request.query)
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'INVALID_QUERY', issues: parsed.error.issues })
+    }
+    const { limit } = parsed.data
     const { rows } = await pool.query(
       `select o.id, o.buyer_name, o.buyer_email, o.buyer_phone, o.amount_paise,
               o.status, o.created_at, o.paid_at,
-              count(t.id) as ticket_count
+              count(t.id)::int as ticket_count
          from orders o
          left join tickets t on t.order_id = o.id
         group by o.id

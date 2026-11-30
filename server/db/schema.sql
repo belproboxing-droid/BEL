@@ -52,7 +52,8 @@ create table if not exists orders (
   buyer_phone         text not null,
   amount_paise        integer not null check (amount_paise > 0),
   status              text not null default 'held'
-                      check (status in ('held','paid','expired','failed','refunded')),
+                      constraint orders_status_check
+                      check (status in ('held','paid','expired','failed','refund_pending','refunded')),
   hold_expires_at     timestamptz not null,
   razorpay_order_id   text unique,
   razorpay_payment_id text,

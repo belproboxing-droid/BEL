@@ -30,7 +30,6 @@ export interface RazorpayPaymentEntity {
 }
 
 export interface RazorpayWebhookPayload {
-  id: string
   event: string
   payload?: {
     payment?: { entity: RazorpayPaymentEntity }
