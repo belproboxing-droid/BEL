@@ -6,8 +6,10 @@ const links = [
   { label: 'TEAMS', href: '#teams' },
   { label: 'EVENTS', href: '#events' },
   { label: 'TICKETS', href: '#/tickets' },
+  { label: 'RECOVER TICKET', href: '#/recover' },
   { label: 'SPONSORS', href: '#sponsorship' },
   { label: 'CONTACT', href: '#contact' },
+  { label: 'ADMIN', href: '#/admin' },
 ]
 
 export default function Navbar() {
@@ -26,7 +28,7 @@ export default function Navbar() {
         </a>
 
         {/* Center: Navigation Links matching Template */}
-        <ul className="hidden md:flex items-center gap-8 lg:gap-10">
+        <ul className="hidden md:flex items-center gap-5 lg:gap-7">
           {links.map((link) => (
             <li key={link.href}>
               <a

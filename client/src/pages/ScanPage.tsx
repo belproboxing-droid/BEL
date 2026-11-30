@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode'
-import { ApiError, api, type ScanResult } from '../lib/api'
+import { ApiError, api, type ScanResult, type StaffScanEntry, type StaffUser } from '../lib/api'
 import belLogo from '../assets/images/bel-logo.webp'
 
-const SESSION_TOKEN_KEY = 'bel_admin_token'
-const SESSION_STAFF_KEY = 'bel_staff_id'
 const SCAN_COOLDOWN_MS = 2500
 
 interface ScanPageProps {
@@ -18,24 +16,13 @@ type DisplayOutcome =
   | { kind: 'VOID'; code: string; holderName: string; at: string }
   | { kind: 'ERROR'; code: string; message: string; at: string }
 
-function readSessionValue(key: string): string {
-  try {
-    return window.sessionStorage.getItem(key) ?? ''
-  } catch {
-    return ''
+function extractErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    const payload = err.payload as { message?: string } | null
+    if (payload?.message) return payload.message
   }
-}
-
-function writeSessionValue(key: string, value: string): void {
-  try {
-    if (value) {
-      window.sessionStorage.setItem(key, value)
-    } else {
-      window.sessionStorage.removeItem(key)
-    }
-  } catch {
-    // Ignore storage errors in restricted environments
-  }
+  if (err instanceof Error && err.message) return err.message
+  return fallback
 }
 
 /** Accepts either a raw ticket code or a /t/<CODE> URL. */
@@ -43,7 +30,14 @@ function normalizeTicketCode(raw: string): string {
   const trimmed = raw.trim()
   if (!trimmed) return ''
   const match = trimmed.match(/\/t\/([^/?#]+)/i)
-  const extracted = match?.[1] ? decodeURIComponent(match[1]) : trimmed
+  let extracted = trimmed
+  if (match?.[1]) {
+    try {
+      extracted = decodeURIComponent(match[1])
+    } catch {
+      extracted = match[1]
+    }
+  }
   return extracted.trim().toUpperCase()
 }
 
@@ -100,41 +94,71 @@ function mapServerResult(code: string, res: ScanResult, at: string): DisplayOutc
 }
 
 export default function ScanPage({ onNavigateHome }: ScanPageProps) {
-  const [token, setToken] = useState<string>(() => readSessionValue(SESSION_TOKEN_KEY))
-  const [staffId, setStaffId] = useState<string>(() => readSessionValue(SESSION_STAFF_KEY) || 'gate')
+  const [staffUser, setStaffUser] = useState<StaffUser | null>(null)
+  const [authChecking, setAuthChecking] = useState(true)
 
-  const [tokenDraft, setTokenDraft] = useState('')
-  const [staffDraft, setStaffDraft] = useState(() => readSessionValue(SESSION_STAFF_KEY) || 'gate')
+  const [usernameDraft, setUsernameDraft] = useState('')
+  const [passwordDraft, setPasswordDraft] = useState('')
+  const [loggingIn, setLoggingIn] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
 
   const [manualCode, setManualCode] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [outcome, setOutcome] = useState<DisplayOutcome | null>(null)
   const [history, setHistory] = useState<DisplayOutcome[]>([])
+  const [shiftScans, setShiftScans] = useState<StaffScanEntry[]>([])
 
   const [cameraActive, setCameraActive] = useState(false)
   const [cameraStarting, setCameraStarting] = useState(false)
   const [cameraError, setCameraError] = useState<string | null>(null)
 
   const scannerRef = useRef<Html5Qrcode | null>(null)
+  const unmountedRef = useRef(false)
   const inFlightRef = useRef(false)
   const lastScanRef = useRef<{ code: string; ts: number }>({ code: '', ts: 0 })
-  const tokenRef = useRef(token)
-  const staffIdRef = useRef(staffId)
+  const authenticatedRef = useRef(false)
 
   useEffect(() => {
-    tokenRef.current = token
-  }, [token])
+    authenticatedRef.current = staffUser !== null
+  }, [staffUser])
 
+  const loadShiftScans = useCallback(async () => {
+    try {
+      const list = await api.getMyScans()
+      if (!unmountedRef.current) setShiftScans(list)
+    } catch {
+      // Non-fatal: scanner still works even if shift list fails to load
+    }
+  }, [])
+
+  // Check existing cookie session on mount.
   useEffect(() => {
-    staffIdRef.current = staffId
-  }, [staffId])
+    let active = true
+    void (async () => {
+      try {
+        const me = await api.authMe()
+        if (!active) return
+        setStaffUser(me)
+        void loadShiftScans()
+      } catch {
+        if (!active) return
+        setStaffUser(null)
+      } finally {
+        if (active) setAuthChecking(false)
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [loadShiftScans])
 
   const stopCamera = useCallback(async () => {
     const instance = scannerRef.current
     scannerRef.current = null
-    setCameraActive(false)
-    setCameraStarting(false)
+    if (!unmountedRef.current) {
+      setCameraActive(false)
+      setCameraStarting(false)
+    }
     if (!instance) return
     try {
       if (instance.isScanning) {
@@ -151,7 +175,9 @@ export default function ScanPage({ onNavigateHome }: ScanPageProps) {
   }, [])
 
   useEffect(() => {
+    unmountedRef.current = false
     return () => {
+      unmountedRef.current = true
       const instance = scannerRef.current
       scannerRef.current = null
       if (!instance) return
@@ -184,14 +210,12 @@ export default function ScanPage({ onNavigateHome }: ScanPageProps) {
       }
 
       if (code.length < 6 || code.length > 24) {
-        if (source === 'manual') {
-          setOutcome({
-            kind: 'ERROR',
-            code,
-            message: 'Ticket code must be between 6 and 24 characters.',
-            at: new Date().toISOString(),
-          })
-        }
+        setOutcome({
+          kind: 'ERROR',
+          code,
+          message: 'Ticket code must be between 6 and 24 characters.',
+          at: new Date().toISOString(),
+        })
         return
       }
 
@@ -205,26 +229,27 @@ export default function ScanPage({ onNavigateHome }: ScanPageProps) {
       }
 
       if (inFlightRef.current) return
-      const activeToken = tokenRef.current.trim()
-      if (!activeToken) return
+      if (!authenticatedRef.current) return
 
       inFlightRef.current = true
       lastScanRef.current = { code, ts: now }
       setSubmitting(true)
 
       try {
-        const res = await api.scanTicket(code, activeToken, staffIdRef.current)
+        const res = await api.scanTicket(code)
         const next = mapServerResult(code, res, new Date().toISOString())
         setOutcome(next)
         setHistory((prev) => [next, ...prev].slice(0, 12))
+        if (res.result === 'VALID') {
+          void loadShiftScans()
+        }
         if (source === 'manual') {
           setManualCode('')
         }
       } catch (err: unknown) {
         if (err instanceof ApiError && (err.status === 401 || err.code === 'UNAUTHORIZED')) {
-          writeSessionValue(SESSION_TOKEN_KEY, '')
-          setToken('')
-          setAuthError('Invalid or expired ADMIN_TOKEN. Please enter it again.')
+          setStaffUser(null)
+          setAuthError('Your session expired. Please sign in again.')
           setOutcome(null)
           await stopCamera()
           return
@@ -234,26 +259,27 @@ export default function ScanPage({ onNavigateHome }: ScanPageProps) {
           setOutcome({
             kind: 'ERROR',
             code,
-            message: 'Invalid ticket code format (INVALID_BODY).',
+            message: 'Invalid ticket code format.',
             at: new Date().toISOString(),
           })
           return
         }
 
-        const message =
-          err instanceof Error && err.message ? err.message : 'Network error while verifying ticket.'
         setOutcome({
           kind: 'ERROR',
           code,
-          message,
+          message: extractErrorMessage(err, 'Network error while verifying ticket.'),
           at: new Date().toISOString(),
         })
       } finally {
+        lastScanRef.current = { code, ts: Date.now() }
         inFlightRef.current = false
-        setSubmitting(false)
+        if (!unmountedRef.current) {
+          setSubmitting(false)
+        }
       }
     },
-    [stopCamera],
+    [loadShiftScans, stopCamera],
   )
 
   const startCamera = useCallback(async () => {
@@ -285,6 +311,11 @@ export default function ScanPage({ onNavigateHome }: ScanPageProps) {
         },
       )
 
+      if (unmountedRef.current) {
+        await stopCamera()
+        return
+      }
+
       setCameraActive(true)
     } catch (err: unknown) {
       await stopCamera()
@@ -292,33 +323,49 @@ export default function ScanPage({ onNavigateHome }: ScanPageProps) {
         err instanceof Error && err.message
           ? err.message
           : 'Camera unavailable. Check permissions or use manual code entry below.'
-      setCameraError(message)
+      if (!unmountedRef.current) {
+        setCameraError(message)
+      }
     } finally {
-      setCameraStarting(false)
+      if (!unmountedRef.current) {
+        setCameraStarting(false)
+      }
     }
   }, [cameraActive, cameraStarting, stopCamera, submitCode])
 
-  const handleTokenSubmit = (e: FormEvent) => {
+  const handleLoginSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    const cleanToken = tokenDraft.trim()
-    if (!cleanToken) {
-      setAuthError('Enter the gate ADMIN_TOKEN to unlock the scanner.')
+    const username = usernameDraft.trim()
+    if (!username || !passwordDraft) {
+      setAuthError('Enter both username and password.')
       return
     }
-    const cleanStaff = staffDraft.trim() || 'gate'
-    writeSessionValue(SESSION_TOKEN_KEY, cleanToken)
-    writeSessionValue(SESSION_STAFF_KEY, cleanStaff)
-    setToken(cleanToken)
-    setStaffId(cleanStaff)
-    setTokenDraft('')
+    setLoggingIn(true)
     setAuthError(null)
+    try {
+      const user = await api.authLogin(username, passwordDraft)
+      setStaffUser(user)
+      setPasswordDraft('')
+      setUsernameDraft('')
+      void loadShiftScans()
+    } catch (err: unknown) {
+      setAuthError(extractErrorMessage(err, 'Invalid username or password.'))
+    } finally {
+      setLoggingIn(false)
+    }
   }
 
-  const handleLockScanner = () => {
-    void stopCamera()
-    writeSessionValue(SESSION_TOKEN_KEY, '')
-    setToken('')
+  const handleSignOut = async () => {
+    await stopCamera()
+    try {
+      await api.authLogout()
+    } catch {
+      // Clear local UI state regardless
+    }
+    setStaffUser(null)
     setOutcome(null)
+    setHistory([])
+    setShiftScans([])
     setAuthError(null)
   }
 
@@ -348,19 +395,19 @@ export default function ScanPage({ onNavigateHome }: ScanPageProps) {
                 BEL GATE CONTROL
               </span>
               <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#A7A095]">
-                {token ? `STAFF: ${staffId}` : 'ADMIN AUTH REQUIRED'}
+                {staffUser ? `STAFF: ${staffUser.username}` : 'STAFF SIGN-IN REQUIRED'}
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
-            {token && (
+            {staffUser && (
               <button
                 type="button"
-                onClick={handleLockScanner}
+                onClick={() => void handleSignOut()}
                 className="border border-[#4A1E1B] bg-[#4A1E1B]/30 px-3 py-1.5 font-heading text-xs font-bold uppercase tracking-[0.16em] text-[#F2E9D7] hover:bg-[#4A1E1B] transition-colors cursor-pointer"
               >
-                LOCK TOKEN
+                SIGN OUT
               </button>
             )}
             <button
@@ -375,18 +422,23 @@ export default function ScanPage({ onNavigateHome }: ScanPageProps) {
       </header>
 
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
-        {!token ? (
-          /* One-Time Session Token Prompt */
+        {authChecking ? (
+          <div className="mx-auto mt-16 max-w-md border border-[#C5A15A]/30 bg-[#191816] p-8 text-center">
+            <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#A7A095]">
+              Checking staff session…
+            </p>
+          </div>
+        ) : !staffUser ? (
+          /* Staff Login Form */
           <div className="mx-auto mt-8 max-w-md border-2 border-[#C5A15A]/50 bg-[#191816] p-7 shadow-[0_24px_60px_rgba(0,0,0,0.85)]">
             <div className="font-heading text-xs font-bold uppercase tracking-[0.25em] text-[#C5A15A]">
-              STAFF ACCESS
+              GATE STAFF ACCESS
             </div>
             <h1 className="mt-2 font-display text-4xl uppercase tracking-wider text-[#F2E9D7]">
-              UNLOCK GATE SCANNER
+              SIGN IN TO SCAN
             </h1>
             <p className="mt-2 font-body text-sm text-[#A7A095]">
-              Enter the gate <code className="text-[#C5A15A]">ADMIN_TOKEN</code>. It is held in{' '}
-              <code className="text-[#F2E9D7]">sessionStorage</code> for this browser tab only.
+              Sign in with your BEL gate scanner account to verify passes at the arena entrance.
             </p>
 
             {authError && (
@@ -395,52 +447,54 @@ export default function ScanPage({ onNavigateHome }: ScanPageProps) {
               </div>
             )}
 
-            <form onSubmit={handleTokenSubmit} className="mt-6 space-y-4">
+            <form onSubmit={(e) => void handleLoginSubmit(e)} className="mt-6 space-y-4">
               <div>
                 <label
-                  htmlFor="bel-admin-token"
+                  htmlFor="bel-scan-username"
                   className="block font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#C5A15A]"
                 >
-                  ADMIN TOKEN
+                  USERNAME
                 </label>
                 <input
-                  id="bel-admin-token"
-                  type="password"
-                  autoComplete="off"
-                  value={tokenDraft}
-                  onChange={(e) => setTokenDraft(e.target.value)}
-                  placeholder="Paste ADMIN_TOKEN"
+                  id="bel-scan-username"
+                  type="text"
+                  autoComplete="username"
+                  value={usernameDraft}
+                  onChange={(e) => setUsernameDraft(e.target.value)}
+                  placeholder="gate1"
                   className="mt-1.5 w-full border border-[#C5A15A]/35 bg-[#0B0B0A] px-3.5 py-2.5 font-mono text-sm text-[#F2E9D7] placeholder:text-[#A7A095]/50 focus:border-[#C5A15A] focus:outline-none"
                 />
               </div>
 
               <div>
                 <label
-                  htmlFor="bel-staff-id"
-                  className="block font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#A7A095]"
+                  htmlFor="bel-scan-password"
+                  className="block font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#C5A15A]"
                 >
-                  GATE / STAFF ID (OPTIONAL)
+                  PASSWORD
                 </label>
                 <input
-                  id="bel-staff-id"
-                  type="text"
-                  value={staffDraft}
-                  onChange={(e) => setStaffDraft(e.target.value)}
-                  placeholder="gate-1"
-                  className="mt-1.5 w-full border border-[#C5A15A]/25 bg-[#0B0B0A] px-3.5 py-2.5 font-mono text-sm text-[#F2E9D7] placeholder:text-[#A7A095]/50 focus:border-[#C5A15A] focus:outline-none"
+                  id="bel-scan-password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={passwordDraft}
+                  onChange={(e) => setPasswordDraft(e.target.value)}
+                  placeholder="Enter password"
+                  className="mt-1.5 w-full border border-[#C5A15A]/35 bg-[#0B0B0A] px-3.5 py-2.5 font-mono text-sm text-[#F2E9D7] placeholder:text-[#A7A095]/50 focus:border-[#C5A15A] focus:outline-none"
                 />
               </div>
 
               <button
                 type="submit"
-                className="w-full bg-[#C5A15A] py-3 font-heading text-sm font-bold uppercase tracking-[0.2em] text-[#0B0B0A] hover:bg-[#F2E9D7] transition-colors cursor-pointer"
+                disabled={loggingIn}
+                className="w-full bg-[#C5A15A] py-3 font-heading text-sm font-bold uppercase tracking-[0.2em] text-[#0B0B0A] hover:bg-[#F2E9D7] disabled:opacity-50 transition-colors cursor-pointer"
               >
-                UNLOCK SCANNER
+                {loggingIn ? 'SIGNING IN…' : 'SIGN IN'}
               </button>
             </form>
           </div>
         ) : (
-          /* Scanner Workspace */
+          /* Scanner Workspace (Scanner role only — no dashboard links or sales data) */
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* Left Column: Camera + Manual Input */}
             <div className="space-y-6 lg:col-span-6">
@@ -523,7 +577,7 @@ export default function ScanPage({ onNavigateHome }: ScanPageProps) {
               </section>
             </div>
 
-            {/* Right Column: Clear Scan Verdict + Recent Log */}
+            {/* Right Column: Clear Scan Verdict + Recent & Shift Scans */}
             <div className="space-y-6 lg:col-span-6">
               <section className="border border-[#C5A15A]/35 bg-[#191816] p-5">
                 <div className="flex items-center justify-between">
@@ -555,7 +609,7 @@ export default function ScanPage({ onNavigateHome }: ScanPageProps) {
               {history.length > 0 && (
                 <section className="border border-[#C5A15A]/25 bg-[#191816] p-5">
                   <h3 className="font-heading text-xs font-bold uppercase tracking-[0.22em] text-[#A7A095]">
-                    RECENT SCANS THIS SESSION
+                    RECENT CHECKS THIS SESSION
                   </h3>
                   <ul className="mt-3 divide-y divide-[#C5A15A]/15">
                     {history.map((item, idx) => (
@@ -589,6 +643,45 @@ export default function ScanPage({ onNavigateHome }: ScanPageProps) {
                   </ul>
                 </section>
               )}
+
+              <section className="border border-[#C5A15A]/25 bg-[#191816] p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-heading text-xs font-bold uppercase tracking-[0.22em] text-[#C5A15A]">
+                    MY SHIFT ADMISSIONS ({shiftScans.length})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => void loadShiftScans()}
+                    className="font-heading text-[10px] font-bold uppercase tracking-[0.18em] text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                  >
+                    REFRESH
+                  </button>
+                </div>
+                {shiftScans.length === 0 ? (
+                  <p className="mt-3 font-body text-xs text-[#A7A095]">
+                    No passes admitted under your account yet.
+                  </p>
+                ) : (
+                  <ul className="mt-3 divide-y divide-[#C5A15A]/15 max-h-64 overflow-y-auto">
+                    {shiftScans.map((entry) => (
+                      <li
+                        key={`${entry.code}-${entry.usedAt}`}
+                        className="flex items-center justify-between gap-3 py-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-mono font-bold text-[#F2E9D7]">{entry.code}</div>
+                          <div className="font-body text-[#A7A095] truncate">
+                            {entry.holderName} · {entry.ticketType}
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right font-mono text-[10px] text-[#A7A095]">
+                          {formatTimestamp(entry.usedAt)}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
             </div>
           </div>
         )}

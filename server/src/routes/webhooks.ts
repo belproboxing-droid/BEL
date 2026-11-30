@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify'
 import { pool, withTransaction, type TxClient } from '../db.js'
 import { generateTicketCodes } from '../lib/codes.js'
+import { sendTicketEmail } from '../lib/email.js'
 import {
   isValidWebhookSignature,
   refundInFull,
@@ -28,6 +29,7 @@ export interface WebhookRouteDeps {
   runInTransaction?: <T>(fn: (client: TxClient) => Promise<T>) => Promise<T>
   refundInFull?: typeof refundInFull
   isValidWebhookSignature?: typeof isValidWebhookSignature
+  sendTicketEmail?: (orderId: string) => Promise<unknown>
 }
 
 /**
@@ -158,6 +160,8 @@ export const webhookRoutes: FastifyPluginAsync<WebhookRouteDeps> = async (app, o
   const runInTransaction = opts.runInTransaction ?? withTransaction
   const refund = opts.refundInFull ?? refundInFull
   const verifySignature = opts.isValidWebhookSignature ?? isValidWebhookSignature
+  const sendEmail =
+    opts.sendTicketEmail ?? ((orderId: string) => sendTicketEmail(orderId, 'ticket', { db }))
 
   // Razorpay signs the raw bytes, so this scope must not JSON-parse the body.
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
@@ -303,6 +307,30 @@ export const webhookRoutes: FastifyPluginAsync<WebhookRouteDeps> = async (app, o
           'paid after expiry → auto-refunded',
         )
         return reply.code(200).send({ ok: true, outcome: 'refunded_sold_out' })
+      }
+
+      if (result.outcome === 'confirmed') {
+        // Send pass email OUTSIDE the DB transaction. A failed email must never
+        // fail the webhook or revoke issued tickets; staff can resend from admin.
+        try {
+          const emailRes = await sendEmail(result.orderId)
+          if (
+            emailRes &&
+            typeof emailRes === 'object' &&
+            'status' in emailRes &&
+            (emailRes as { status?: string }).status === 'failed'
+          ) {
+            request.log.warn(
+              { orderId: result.orderId, emailError: (emailRes as { error?: string }).error },
+              'ticket email delivery failed; staff can resend from dashboard',
+            )
+          }
+        } catch (emailError) {
+          request.log.error(
+            { err: emailError, orderId: result.orderId },
+            'ticket email dispatch threw; webhook still succeeds',
+          )
+        }
       }
 
       request.log.info(

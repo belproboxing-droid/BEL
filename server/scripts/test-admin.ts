@@ -1,0 +1,845 @@
+/**
+ * Local in-process verification test for staff auth, admin CRUD, refunds,
+ * Resend email deliveries, and phone-based OTP recovery.
+ * Zero live DB connections, zero real Razorpay/Resend network calls.
+ *
+ * Run: cd server && npx tsx scripts/test-admin.ts
+ */
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import type { QueryResult, QueryResultRow } from 'pg'
+
+// Provide dummy env vars before importing modules that validate env at boot.
+process.env.DATABASE_URL = 'postgresql://localhost:5432/bel_test'
+process.env.RAZORPAY_KEY_ID = 'rzp_test_stub'
+process.env.RAZORPAY_KEY_SECRET = 'stub_key_secret'
+process.env.RAZORPAY_WEBHOOK_SECRET = 'stub_webhook_secret'
+process.env.ADMIN_TOKEN = 'stub_admin_token'
+process.env.PUBLIC_APP_URL = 'https://www.belofficial.in'
+process.env.ALLOWED_ORIGINS = 'https://www.belofficial.in,https://belofficial.in'
+process.env.RESEND_API_KEY = 're_test_stub_key'
+process.env.EMAIL_FROM = 'BEL Tickets <tickets@belofficial.in>'
+
+const { default: Fastify } = await import('fastify')
+const { hashPassword } = await import('../src/lib/auth.js')
+const { sendTicketEmail } = await import('../src/lib/email.js')
+const { authRoutes } = await import('../src/routes/auth.js')
+const { adminRoutes } = await import('../src/routes/admin.js')
+const { recoverRoutes } = await import('../src/routes/recover.js')
+import type { TxClient } from '../src/db.js'
+
+interface StaffRow {
+  id: string
+  username: string
+  password_hash: string
+  role: 'admin' | 'scanner'
+  active: boolean
+}
+
+interface SessionRow {
+  token_hash: string
+  staff_id: string
+  expires_at: number
+}
+
+interface EventRow {
+  id: string
+  slug: string
+  title: string
+  venue: string
+  city: string
+  starts_at: string
+  status: string
+  season: number
+  hero_image: string | null
+  created_at: string
+}
+
+interface TicketTypeRow {
+  id: string
+  event_id: string
+  name: string
+  price_paise: number
+  original_price_paise: number | null
+  capacity: number
+  sold: number
+  held: number
+  active: boolean
+  sale_start: string | null
+  sale_end: string | null
+}
+
+interface OrderRow {
+  id: string
+  buyer_name: string
+  buyer_email: string
+  buyer_phone: string
+  amount_paise: number
+  status: 'held' | 'paid' | 'expired' | 'failed' | 'refund_pending' | 'refunded'
+  hold_expires_at: string
+  razorpay_order_id: string | null
+  razorpay_payment_id: string | null
+  created_at: string
+  paid_at: string | null
+}
+
+interface TicketRow {
+  id: string
+  order_id: string
+  ticket_type_id: string
+  code: string
+  holder_name: string
+  status: 'valid' | 'used' | 'void'
+  used_at: string | null
+  scanned_by: string | null
+  created_at: string
+}
+
+interface EmailDeliveryRow {
+  id: string
+  order_id: string
+  purpose: string
+  status: 'pending' | 'sent' | 'failed'
+  attempts: number
+  provider_id: string | null
+  error: string | null
+  created_at: string
+}
+
+interface RecoveryOtpRow {
+  id: string
+  phone: string
+  code_hash: string
+  expires_at: number
+  attempts: number
+  consumed_at: number | null
+  created_at: number
+}
+
+interface AuditLogRow {
+  id: number
+  actor: string
+  action: string
+  entity: string | null
+  entity_id: string | null
+  meta: Record<string, unknown> | null
+  ip: string | null
+  at: string
+}
+
+class StubDb {
+  staff: StaffRow[] = []
+  sessions = new Map<string, SessionRow>()
+  events = new Map<string, EventRow>()
+  ticketTypes = new Map<string, TicketTypeRow>()
+  orders = new Map<string, OrderRow>()
+  tickets: TicketRow[] = []
+  emailDeliveries: EmailDeliveryRow[] = []
+  recoveryOtps: RecoveryOtpRow[] = []
+  auditLogs: AuditLogRow[] = []
+
+  private res<T extends QueryResultRow>(rows: T[], rowCount = rows.length): QueryResult<T> {
+    return { command: 'SQL', oid: 0, fields: [], rows, rowCount }
+  }
+
+  query = async <T extends QueryResultRow = QueryResultRow>(
+    text: string,
+    params: unknown[] = [],
+  ): Promise<QueryResult<T>> => {
+    const sql = text.replace(/\s+/g, ' ').trim().toLowerCase()
+
+    // Auth: lookup staff by username
+    if (sql.startsWith('select id, username, password_hash, role, active from staff')) {
+      const username = String(params[0]).toLowerCase()
+      const hit = this.staff.find((s) => s.username.toLowerCase() === username)
+      return this.res<T>(hit ? ([{ ...hit }] as unknown as T[]) : [])
+    }
+
+    // Auth: create session
+    if (sql.startsWith('insert into staff_sessions')) {
+      const tokenHash = String(params[0])
+      const staffId = String(params[1])
+      this.sessions.set(tokenHash, {
+        token_hash: tokenHash,
+        staff_id: staffId,
+        expires_at: Date.now() + 12 * 60 * 60 * 1000,
+      })
+      return this.res<T>([], 1)
+    }
+
+    // Auth: delete session
+    if (sql.startsWith('delete from staff_sessions where token_hash = $1')) {
+      const deleted = this.sessions.delete(String(params[0]))
+      return this.res<T>([], deleted ? 1 : 0)
+    }
+
+    // Auth: getStaffFromRequest
+    if (sql.startsWith('select s.id, s.username, s.role from staff_sessions ss join staff s')) {
+      const tokenHash = String(params[0])
+      const sess = this.sessions.get(tokenHash)
+      if (!sess || sess.expires_at <= Date.now()) return this.res<T>([])
+      const user = this.staff.find((s) => s.id === sess.staff_id && s.active)
+      if (!user) return this.res<T>([])
+      return this.res<T>([{ id: user.id, username: user.username, role: user.role } as unknown as T])
+    }
+
+    // Audit log insert
+    if (sql.startsWith('insert into audit_log')) {
+      const entry: AuditLogRow = {
+        id: this.auditLogs.length + 1,
+        actor: String(params[0]),
+        action: String(params[1]),
+        entity: params[2] == null ? null : String(params[2]),
+        entity_id: params[3] == null ? null : String(params[3]),
+        meta: params[4] ? (JSON.parse(String(params[4])) as Record<string, unknown>) : null,
+        ip: params[5] == null ? null : String(params[5]),
+        at: new Date().toISOString(),
+      }
+      this.auditLogs.push(entry)
+      return this.res<T>([], 1)
+    }
+
+    // Ticket types: create
+    if (sql.startsWith('insert into ticket_types')) {
+      const eventId = String(params[0])
+      if (!this.events.has(eventId)) {
+        const fkErr = Object.assign(new Error('fk violation'), { code: '23503' })
+        throw fkErr
+      }
+      const name = String(params[1])
+      for (const existing of this.ticketTypes.values()) {
+        if (existing.event_id === eventId && existing.name === name) {
+          throw Object.assign(new Error('duplicate'), { code: '23505' })
+        }
+      }
+      const row: TicketTypeRow = {
+        id: randomUUID(),
+        event_id: eventId,
+        name,
+        price_paise: Number(params[2]),
+        original_price_paise: params[3] == null ? null : Number(params[3]),
+        capacity: Number(params[4]),
+        sold: 0,
+        held: 0,
+        active: Boolean(params[5]),
+        sale_start: params[6] == null ? null : String(params[6]),
+        sale_end: params[7] == null ? null : String(params[7]),
+      }
+      this.ticketTypes.set(row.id, row)
+      return this.res<T>([{ ...row } as unknown as T], 1)
+    }
+
+    // Gate scan: atomic update
+    if (sql.startsWith("update tickets t set status = 'used'")) {
+      const code = String(params[0])
+      const staff = String(params[1])
+      const t = this.tickets.find((tk) => tk.code === code && tk.status === 'valid')
+      if (!t) return this.res<T>([], 0)
+      const tt = this.ticketTypes.get(t.ticket_type_id)
+      const ev = tt ? this.events.get(tt.event_id) : undefined
+      if (!tt || !ev) return this.res<T>([], 0)
+      t.status = 'used'
+      t.used_at = new Date().toISOString()
+      t.scanned_by = staff
+      return this.res<T>(
+        [{ id: t.id, holder_name: t.holder_name, ticket_name: tt.name, event_title: ev.title } as unknown as T],
+        1,
+      )
+    }
+
+    // Orders: select for refund tx
+    if (sql.startsWith('select id, status, amount_paise, razorpay_payment_id from orders where id = $1')) {
+      const ord = this.orders.get(String(params[0]))
+      return this.res<T>(ord ? ([{ ...ord }] as unknown as T[]) : [])
+    }
+
+    // Orders: select for resend email check
+    if (sql.startsWith('select id, status from orders where id = $1')) {
+      const ord = this.orders.get(String(params[0]))
+      return this.res<T>(ord ? ([{ id: ord.id, status: ord.status }] as unknown as T[]) : [])
+    }
+
+    // Orders: select for email template
+    if (sql.startsWith('select id, buyer_name, buyer_email, amount_paise, status from orders where id = $1')) {
+      const ord = this.orders.get(String(params[0]))
+      return this.res<T>(ord ? ([{ ...ord }] as unknown as T[]) : [])
+    }
+
+    // Ticket count for order
+    if (sql.startsWith('select count(*)::int as cnt from tickets where order_id = $1')) {
+      const orderId = String(params[0])
+      const cnt = this.tickets.filter((t) => t.order_id === orderId).length
+      return this.res<T>([{ cnt } as unknown as T])
+    }
+
+    // Tickets for email template
+    if (sql.startsWith('select t.code, t.holder_name, tt.name as ticket_type, e.title as event_title')) {
+      const orderId = String(params[0])
+      const rows = this.tickets
+        .filter((t) => t.order_id === orderId)
+        .map((t) => {
+          const tt = this.ticketTypes.get(t.ticket_type_id)!
+          const ev = this.events.get(tt.event_id)!
+          return {
+            code: t.code,
+            holder_name: t.holder_name,
+            ticket_type: tt.name,
+            event_title: ev.title,
+            venue: ev.venue,
+            city: ev.city,
+            starts_at: ev.starts_at,
+          }
+        })
+      return this.res<T>(rows as unknown as T[])
+    }
+
+    // Orders: set refund_pending
+    if (sql.startsWith("update orders set status = 'refund_pending' where id = $1")) {
+      const ord = this.orders.get(String(params[0]))
+      if (!ord) return this.res<T>([], 0)
+      ord.status = 'refund_pending'
+      return this.res<T>([], 1)
+    }
+
+    // Orders: set refunded
+    if (sql.startsWith("update orders set status = 'refunded' where id = $1 and status = 'refund_pending'")) {
+      const ord = this.orders.get(String(params[0]))
+      if (!ord || ord.status !== 'refund_pending') return this.res<T>([], 0)
+      ord.status = 'refunded'
+      return this.res<T>([], 1)
+    }
+
+    // Email deliveries: upsert unique(order_id, purpose)
+    if (sql.startsWith('insert into email_deliveries (order_id, purpose, status, attempts, error)')) {
+      const orderId = String(params[0])
+      const purpose = String(params[1])
+      let row = this.emailDeliveries.find((d) => d.order_id === orderId && d.purpose === purpose)
+      if (row) {
+        row.attempts += 1
+        row.status = 'pending'
+        row.error = null
+      } else {
+        row = {
+          id: randomUUID(),
+          order_id: orderId,
+          purpose,
+          status: 'pending',
+          attempts: 1,
+          provider_id: null,
+          error: null,
+          created_at: new Date().toISOString(),
+        }
+        this.emailDeliveries.push(row)
+      }
+      return this.res<T>([{ id: row.id, attempts: row.attempts } as unknown as T], 1)
+    }
+
+    // Email deliveries: update sent
+    if (sql.startsWith("update email_deliveries set status = 'sent'")) {
+      const id = String(params[0])
+      const providerId = params[1] == null ? null : String(params[1])
+      const row = this.emailDeliveries.find((d) => d.id === id)
+      if (!row) return this.res<T>([], 0)
+      row.status = 'sent'
+      row.provider_id = providerId
+      row.error = null
+      return this.res<T>([], 1)
+    }
+
+    // Email deliveries: update failed
+    if (sql.startsWith("update email_deliveries set status = 'failed'")) {
+      const id = String(params[0])
+      const errMsg = params[1] == null ? null : String(params[1])
+      const row = this.emailDeliveries.find((d) => d.id === id)
+      if (!row) return this.res<T>([], 0)
+      row.status = 'failed'
+      row.error = errMsg
+      return this.res<T>([], 1)
+    }
+
+    // Recovery: hourly rate limit count
+    if (sql.startsWith('select count(*)::int as cnt from recovery_otps')) {
+      const phone = String(params[0])
+      const cutoff = Date.now() - 60 * 60 * 1000
+      const cnt = this.recoveryOtps.filter((r) => r.phone === phone && r.created_at > cutoff).length
+      return this.res<T>([{ cnt } as unknown as T])
+    }
+
+    // Recovery: distinct emails for paid orders by phone
+    if (sql.startsWith('select distinct lower(trim(buyer_email)) as email from orders')) {
+      const phone = String(params[0])
+      const set = new Set<string>()
+      for (const ord of this.orders.values()) {
+        if (ord.buyer_phone === phone && ord.status === 'paid') {
+          set.add(ord.buyer_email.trim().toLowerCase())
+        }
+      }
+      return this.res<T>([...set].map((email) => ({ email })) as unknown as T[])
+    }
+
+    // Recovery: insert OTP
+    if (sql.startsWith('insert into recovery_otps')) {
+      const row: RecoveryOtpRow = {
+        id: randomUUID(),
+        phone: String(params[0]),
+        code_hash: String(params[1]),
+        expires_at: Date.now() + 10 * 60 * 1000,
+        attempts: 0,
+        consumed_at: null,
+        created_at: Date.now(),
+      }
+      this.recoveryOtps.push(row)
+      return this.res<T>([], 1)
+    }
+
+    // Recovery: lookup latest unconsumed unexpired OTP
+    if (sql.startsWith('select id, code_hash, attempts from recovery_otps')) {
+      const phone = String(params[0])
+      const now = Date.now()
+      const matches = this.recoveryOtps
+        .filter((r) => r.phone === phone && r.consumed_at === null && r.expires_at > now)
+        .sort((a, b) => b.created_at - a.created_at)
+      const latest = matches[0]
+      return this.res<T>(
+        latest ? ([{ id: latest.id, code_hash: latest.code_hash, attempts: latest.attempts }] as unknown as T[]) : [],
+      )
+    }
+
+    // Recovery: increment failed attempts
+    if (sql.startsWith('update recovery_otps set attempts = attempts + 1')) {
+      const row = this.recoveryOtps.find((r) => r.id === String(params[0]))
+      if (row) row.attempts += 1
+      return this.res<T>([], row ? 1 : 0)
+    }
+
+    // Recovery: consume OTP atomically
+    if (sql.startsWith('update recovery_otps set consumed_at = now()')) {
+      const id = String(params[0])
+      const maxAttempts = Number(params[1])
+      const now = Date.now()
+      const row = this.recoveryOtps.find(
+        (r) => r.id === id && r.consumed_at === null && r.expires_at > now && r.attempts < maxAttempts,
+      )
+      if (!row) return this.res<T>([], 0)
+      row.consumed_at = now
+      return this.res<T>([{ id: row.id } as unknown as T], 1)
+    }
+
+    // Recovery: fetch recovered tickets
+    if (sql.startsWith('select t.code, t.status, t.holder_name, tt.name as ticket_type, e.title as event_title')) {
+      const phone = String(params[0])
+      const rows = this.tickets
+        .filter((t) => {
+          const ord = this.orders.get(t.order_id)
+          return ord?.buyer_phone === phone && ord.status === 'paid'
+        })
+        .map((t) => {
+          const tt = this.ticketTypes.get(t.ticket_type_id)!
+          const ev = this.events.get(tt.event_id)!
+          return {
+            code: t.code,
+            status: t.status,
+            holder_name: t.holder_name,
+            ticket_type: tt.name,
+            event_title: ev.title,
+            venue: ev.venue,
+            city: ev.city,
+            starts_at: ev.starts_at,
+          }
+        })
+      return this.res<T>(rows as unknown as T[])
+    }
+
+    throw new Error(`Unhandled SQL in test-admin stub: ${text}`)
+  }
+
+  runInTransaction = async <T>(fn: (client: TxClient) => Promise<T>): Promise<T> => {
+    const txClient = { query: this.query } as unknown as TxClient
+    return fn(txClient)
+  }
+}
+
+const db = new StubDb()
+
+// Seed staff: 1 admin + 1 scanner
+const adminId = randomUUID()
+const scannerId = randomUUID()
+db.staff.push(
+  {
+    id: adminId,
+    username: 'beladmin',
+    password_hash: await hashPassword('SuperStrongAdminPass123!'),
+    role: 'admin',
+    active: true,
+  },
+  {
+    id: scannerId,
+    username: 'gate1',
+    password_hash: await hashPassword('GateScannerPass123!'),
+    role: 'scanner',
+    active: true,
+  },
+)
+
+// Seed event, tier, orders, and a ticket
+const eventId = randomUUID()
+db.events.set(eventId, {
+  id: eventId,
+  slug: 'chennai-finale',
+  title: 'BEL Season 1 Grand Finale',
+  venue: 'Nehru Indoor Stadium',
+  city: 'Chennai',
+  starts_at: '2027-02-28T13:30:00.000Z',
+  status: 'on_sale',
+  season: 1,
+  hero_image: null,
+  created_at: new Date().toISOString(),
+})
+
+const existingTierId = randomUUID()
+db.ticketTypes.set(existingTierId, {
+  id: existingTierId,
+  event_id: eventId,
+  name: 'General Arena Pass',
+  price_paise: 49900,
+  original_price_paise: 79900,
+  capacity: 500,
+  sold: 1,
+  held: 0,
+  active: true,
+  sale_start: null,
+  sale_end: null,
+})
+
+// Order 1: paid WITH issued ticket (refund MUST be blocked; resend + recovery work)
+const paidOrderWithTicketId = randomUUID()
+db.orders.set(paidOrderWithTicketId, {
+  id: paidOrderWithTicketId,
+  buyer_name: 'Arjun Kumar',
+  buyer_email: 'arjun@example.com',
+  buyer_phone: '9876543210',
+  amount_paise: 49900,
+  status: 'paid',
+  hold_expires_at: new Date().toISOString(),
+  razorpay_order_id: 'order_paid_1',
+  razorpay_payment_id: 'pay_paid_1',
+  created_at: new Date().toISOString(),
+  paid_at: new Date().toISOString(),
+})
+db.tickets.push({
+  id: randomUUID(),
+  order_id: paidOrderWithTicketId,
+  ticket_type_id: existingTierId,
+  code: 'BELPASS12345',
+  holder_name: 'Arjun Kumar',
+  status: 'valid',
+  used_at: null,
+  scanned_by: null,
+  created_at: new Date().toISOString(),
+})
+
+// Order 2: refund_pending with 0 tickets (refund MUST succeed)
+const refundPendingOrderId = randomUUID()
+db.orders.set(refundPendingOrderId, {
+  id: refundPendingOrderId,
+  buyer_name: 'Meera Sundar',
+  buyer_email: 'meera@example.com',
+  buyer_phone: '9876500001',
+  amount_paise: 49900,
+  status: 'refund_pending',
+  hold_expires_at: new Date().toISOString(),
+  razorpay_order_id: 'order_rp_1',
+  razorpay_payment_id: 'pay_rp_1',
+  created_at: new Date().toISOString(),
+  paid_at: null,
+})
+
+// Stubbed fetch for Resend HTTP API
+const resendFetchCalls: { url: string; body: Record<string, unknown> }[] = []
+let providerCounter = 0
+const stubFetch: typeof fetch = async (input, init) => {
+  providerCounter += 1
+  const url = typeof input === 'string' ? input : input.toString()
+  const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
+  resendFetchCalls.push({ url, body })
+  return new Response(JSON.stringify({ id: `re_msg_${providerCounter}` }), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  })
+}
+
+const refundCalls: { paymentId: string; amountPaise: number; reason: string }[] = []
+const otpEmailsSent: { to: string | string[]; subject: string; text: string }[] = []
+
+const dbQuery = {
+  query: db.query as unknown as typeof import('../src/db.js').pool.query,
+}
+
+const app = Fastify({ logger: false })
+await app.register(authRoutes, { prefix: '/api', db: dbQuery })
+await app.register(adminRoutes, {
+  prefix: '/api',
+  db: dbQuery,
+  runInTransaction: db.runInTransaction,
+  refundInFull: async (paymentId, amountPaise, reason) => {
+    refundCalls.push({ paymentId, amountPaise, reason })
+  },
+  sendTicketEmail: (orderId, purpose = 'ticket') =>
+    sendTicketEmail(orderId, purpose, {
+      db: dbQuery,
+      fetchFn: stubFetch,
+      apiKey: 're_test_stub_key',
+      emailFrom: 'BEL Tickets <tickets@belofficial.in>',
+      publicAppUrl: 'https://www.belofficial.in',
+    }),
+})
+await app.register(recoverRoutes, {
+  prefix: '/api',
+  db: dbQuery,
+  generateOtp: () => '482913',
+  sendEmail: async (input) => {
+    otpEmailsSent.push({ to: input.to, subject: input.subject, text: input.text })
+    return { ok: true, providerId: 're_otp_1', error: null }
+  },
+})
+
+const VALID_ORIGIN = 'https://www.belofficial.in'
+
+function extractCookie(setCookieHeader: string | string[] | undefined): string {
+  const first = Array.isArray(setCookieHeader) ? setCookieHeader[0] : setCookieHeader
+  assert.ok(first, 'expected Set-Cookie header')
+  return first.split(';')[0]!
+}
+
+// Login as admin and scanner
+const adminLogin = await app.inject({
+  method: 'POST',
+  url: '/api/auth/login',
+  headers: { origin: VALID_ORIGIN },
+  payload: { username: 'beladmin', password: 'SuperStrongAdminPass123!' },
+})
+assert.equal(adminLogin.statusCode, 200)
+assert.deepEqual(adminLogin.json(), { id: adminId, username: 'beladmin', role: 'admin' })
+const adminCookie = extractCookie(adminLogin.headers['set-cookie'])
+
+const scannerLogin = await app.inject({
+  method: 'POST',
+  url: '/api/auth/login',
+  headers: { origin: VALID_ORIGIN },
+  payload: { username: 'gate1', password: 'GateScannerPass123!' },
+})
+assert.equal(scannerLogin.statusCode, 200)
+assert.deepEqual(scannerLogin.json(), { id: scannerId, username: 'gate1', role: 'scanner' })
+const scannerCookie = extractCookie(scannerLogin.headers['set-cookie'])
+
+// --- Test 1: Admin can create a pass tier (ticket_type) ---
+{
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/admin/ticket-types',
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+    payload: {
+      eventId,
+      name: 'Ringside VIP Pass',
+      pricePaise: 249900,
+      originalPricePaise: 299900,
+      capacity: 150,
+      active: true,
+    },
+  })
+  assert.equal(res.statusCode, 201, `expected 201, got ${res.statusCode}: ${res.body}`)
+  const body = res.json() as { id: string; name: string; pricePaise: number; remaining: number }
+  assert.equal(body.name, 'Ringside VIP Pass')
+  assert.equal(body.pricePaise, 249900)
+  assert.equal(body.remaining, 150)
+  assert.ok(db.auditLogs.some((a) => a.action === 'ticket_type.create' && a.entity_id === body.id))
+}
+
+// --- Test 2: Scanner gets 403 on admin CRUD (and bad origin gets 403) ---
+{
+  const forbiddenCrud = await app.inject({
+    method: 'POST',
+    url: '/api/admin/ticket-types',
+    headers: { cookie: scannerCookie, origin: VALID_ORIGIN },
+    payload: {
+      eventId,
+      name: 'Unauthorized Tier',
+      pricePaise: 10000,
+      capacity: 50,
+      active: true,
+    },
+  })
+  assert.equal(forbiddenCrud.statusCode, 403)
+  assert.equal((forbiddenCrud.json() as { error: string }).error, 'FORBIDDEN')
+
+  const badOrigin = await app.inject({
+    method: 'POST',
+    url: '/api/admin/ticket-types',
+    headers: { cookie: adminCookie, origin: 'https://evil.example' },
+    payload: {
+      eventId,
+      name: 'CSRF Tier',
+      pricePaise: 10000,
+      capacity: 50,
+      active: true,
+    },
+  })
+  assert.equal(badOrigin.statusCode, 403)
+  assert.equal((badOrigin.json() as { error: string }).error, 'INVALID_ORIGIN')
+
+  // Scanner CAN still perform gate scans
+  const scanRes = await app.inject({
+    method: 'POST',
+    url: '/api/admin/scan',
+    headers: { cookie: scannerCookie, origin: VALID_ORIGIN },
+    payload: { code: 'BELPASS12345' },
+  })
+  assert.equal(scanRes.statusCode, 200)
+  assert.equal((scanRes.json() as { result: string }).result, 'VALID')
+}
+
+// --- Test 3: Refund is BLOCKED when tickets already exist ---
+{
+  const res = await app.inject({
+    method: 'POST',
+    url: `/api/admin/orders/${paidOrderWithTicketId}/refund`,
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+    payload: { reason: 'Customer asked for refund after receiving ticket' },
+  })
+  assert.equal(res.statusCode, 409)
+  const body = res.json() as { error: string; message: string }
+  assert.equal(body.error, 'TICKETS_ALREADY_ISSUED')
+  assert.equal(body.message, 'Tickets already issued — resend the email instead')
+  assert.equal(refundCalls.length, 0, 'Razorpay refund must NOT be called when tickets exist')
+  assert.equal(db.orders.get(paidOrderWithTicketId)?.status, 'paid')
+}
+
+// --- Test 4: Refund WORKS for refund_pending orders and writes audit_log ---
+{
+  const res = await app.inject({
+    method: 'POST',
+    url: `/api/admin/orders/${refundPendingOrderId}/refund`,
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+    payload: { reason: 'Sold out after hold expired — manual retry' },
+  })
+  assert.equal(res.statusCode, 200, `expected 200, got ${res.statusCode}: ${res.body}`)
+  assert.deepEqual(res.json(), {
+    ok: true,
+    orderId: refundPendingOrderId,
+    status: 'refunded',
+    amountPaise: 49900,
+  })
+  assert.equal(refundCalls.length, 1)
+  assert.equal(refundCalls[0]?.paymentId, 'pay_rp_1')
+  assert.equal(refundCalls[0]?.amountPaise, 49900)
+  assert.equal(db.orders.get(refundPendingOrderId)?.status, 'refunded')
+  assert.ok(
+    db.auditLogs.some(
+      (a) =>
+        a.action === 'order.refund' &&
+        a.entity_id === refundPendingOrderId &&
+        a.meta?.reason === 'Sold out after hold expired — manual retry',
+    ),
+  )
+}
+
+// --- Test 5: Phone recovery OTP verify consumes code and CANNOT be reused ---
+{
+  // Unknown phone returns the exact same generic 200 (no enumeration)
+  const unknownReq = await app.inject({
+    method: 'POST',
+    url: '/api/recover/request',
+    payload: { phone: '9999999999' },
+  })
+  assert.equal(unknownReq.statusCode, 200)
+  assert.equal(otpEmailsSent.length, 0)
+
+  // Known phone sends OTP email and returns identical 200 body
+  const knownReq = await app.inject({
+    method: 'POST',
+    url: '/api/recover/request',
+    payload: { phone: '9876543210' },
+  })
+  assert.equal(knownReq.statusCode, 200)
+  assert.deepEqual(knownReq.json(), unknownReq.json(), 'response must not leak phone existence')
+  assert.equal(otpEmailsSent.length, 1)
+  assert.equal(otpEmailsSent[0]?.to, 'arjun@example.com')
+
+  // Wrong OTP returns 400
+  const wrongVerify = await app.inject({
+    method: 'POST',
+    url: '/api/recover/verify',
+    payload: { phone: '9876543210', otp: '000000' },
+  })
+  assert.equal(wrongVerify.statusCode, 400)
+
+  // Correct OTP succeeds, returns ticket links, and consumes code
+  const firstVerify = await app.inject({
+    method: 'POST',
+    url: '/api/recover/verify',
+    payload: { phone: '9876543210', otp: '482913' },
+  })
+  assert.equal(firstVerify.statusCode, 200)
+  const verifyBody = firstVerify.json() as {
+    tickets: { code: string; url: string; eventTitle: string; venue: string; startsAt: string; status: string }[]
+  }
+  assert.equal(verifyBody.tickets.length, 1)
+  assert.equal(verifyBody.tickets[0]?.code, 'BELPASS12345')
+  assert.equal(verifyBody.tickets[0]?.url, 'https://www.belofficial.in/#/t/BELPASS12345')
+
+  // Reusing the SAME OTP MUST fail with 400
+  const reuseVerify = await app.inject({
+    method: 'POST',
+    url: '/api/recover/verify',
+    payload: { phone: '9876543210', otp: '482913' },
+  })
+  assert.equal(reuseVerify.statusCode, 400, 'consumed OTP must not be reusable')
+}
+
+// --- Test 6: Resend email records ONE delivery row per (order_id, purpose) ---
+{
+  const firstResend = await app.inject({
+    method: 'POST',
+    url: `/api/admin/orders/${paidOrderWithTicketId}/resend-email`,
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+  })
+  assert.equal(firstResend.statusCode, 200)
+  const body1 = firstResend.json() as { ok: boolean; delivery: { status: string; attempts: number; providerId: string } }
+  assert.equal(body1.ok, true)
+  assert.equal(body1.delivery.status, 'sent')
+  assert.equal(body1.delivery.attempts, 1)
+  assert.equal(body1.delivery.providerId, 're_msg_1')
+
+  const secondResend = await app.inject({
+    method: 'POST',
+    url: `/api/admin/orders/${paidOrderWithTicketId}/resend-email`,
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+  })
+  assert.equal(secondResend.statusCode, 200)
+  const body2 = secondResend.json() as { ok: boolean; delivery: { status: string; attempts: number; providerId: string } }
+  assert.equal(body2.delivery.attempts, 2)
+  assert.equal(body2.delivery.providerId, 're_msg_2')
+
+  // Exactly ONE email_deliveries row exists for (order_id, 'ticket')
+  const matchingDeliveries = db.emailDeliveries.filter(
+    (d) => d.order_id === paidOrderWithTicketId && d.purpose === 'ticket',
+  )
+  assert.equal(matchingDeliveries.length, 1, 'must maintain exactly one delivery row per order+purpose')
+  assert.equal(matchingDeliveries[0]?.attempts, 2)
+  assert.equal(resendFetchCalls.length, 2)
+  assert.equal(resendFetchCalls[0]?.url, 'https://api.resend.com/emails')
+
+  // Missing RESEND_API_KEY fails gracefully without throwing
+  const missingKeyResult = await sendTicketEmail(paidOrderWithTicketId, 'ticket_missing_key_test', {
+    db: dbQuery,
+    fetchFn: stubFetch,
+    apiKey: '',
+    emailFrom: 'BEL Tickets <tickets@belofficial.in>',
+    publicAppUrl: 'https://www.belofficial.in',
+  })
+  assert.equal(missingKeyResult.status, 'failed')
+  assert.match(missingKeyResult.error ?? '', /RESEND_API_KEY/)
+}
+
+await app.close()
+console.log('ALL ADMIN, EMAIL & RECOVERY TESTS PASSED (6/6)')

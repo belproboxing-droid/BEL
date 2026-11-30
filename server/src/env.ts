@@ -48,6 +48,11 @@ const EnvSchema = z.object({
   HOLD_MINUTES: positiveInt(10, 120),
   PG_POOL_MAX: positiveInt(10, 100),
   TRUST_PROXY_HOPS: nonNegativeInt(1, 10),
+  RESEND_API_KEY: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
+  EMAIL_FROM: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().min(3).default('BEL Tickets <tickets@belofficial.in>'),
+  ),
 })
 
 const parsed = EnvSchema.safeParse(process.env)
@@ -70,4 +75,6 @@ export const env = {
   holdMinutes: parsed.data.HOLD_MINUTES,
   pgPoolMax: parsed.data.PG_POOL_MAX,
   trustProxyHops: parsed.data.TRUST_PROXY_HOPS,
+  resendApiKey: parsed.data.RESEND_API_KEY,
+  emailFrom: parsed.data.EMAIL_FROM,
 } as const

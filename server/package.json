@@ -8,7 +8,8 @@
     "start": "tsx src/index.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "db:apply": "tsx scripts/apply-sql.ts"
+    "db:apply": "tsx scripts/apply-sql.ts",
+    "staff:create": "tsx scripts/create-staff.ts"
   },
   "dependencies": {
     "@fastify/cors": "^10.0.1",
