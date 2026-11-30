@@ -5,7 +5,6 @@ const links = [
   { label: 'TEAMS', href: '#teams' },
   { label: 'EVENTS', href: '#events' },
   { label: 'TICKETS', href: '#/tickets' },
-  { label: 'RECOVER TICKET', href: '#/recover' },
   { label: 'CONTACT', href: '#contact' },
 ]
 

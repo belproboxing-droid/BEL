@@ -6,10 +6,12 @@ import {
   type AdminOrderDetail,
   type AdminOrderSummary,
   type AdminOverview,
+  type AdminStaffMember,
   type AdminTicketType,
   type AuditLogDto,
   type EventStatus,
   type OrderStatusKind,
+  type StaffRole,
   type StaffUser,
 } from '../lib/api'
 import belLogo from '../assets/images/bel-logo.webp'
@@ -18,7 +20,7 @@ interface AdminPageProps {
   onNavigateHome?: () => void
 }
 
-type AdminTab = 'overview' | 'events' | 'passes' | 'orders' | 'audit'
+type AdminTab = 'overview' | 'events' | 'passes' | 'orders' | 'audit' | 'staff'
 
 interface ConfirmState {
   title: string
@@ -137,7 +139,22 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
   const [passes, setPasses] = useState<AdminTicketType[]>([])
   const [orders, setOrders] = useState<AdminOrderSummary[]>([])
   const [auditRows, setAuditRows] = useState<AuditLogDto[]>([])
+  const [staffList, setStaffList] = useState<AdminStaffMember[]>([])
   const [loadingTab, setLoadingTab] = useState(false)
+
+  // Staff management state
+  const [showAddStaffForm, setShowAddStaffForm] = useState(false)
+  const [staffForm, setStaffForm] = useState({
+    username: '',
+    password: '',
+    role: 'scanner' as StaffRole,
+    active: true,
+  })
+  const [savingStaff, setSavingStaff] = useState(false)
+  const [passwordTarget, setPasswordTarget] = useState<AdminStaffMember | null>(null)
+  const [newPasswordDraft, setNewPasswordDraft] = useState('')
+  const [savingPassword, setSavingPassword] = useState(false)
+  const [busyStaffId, setBusyStaffId] = useState<string | null>(null)
 
   // Event form state
   const [showEventForm, setShowEventForm] = useState(false)
@@ -298,6 +315,20 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
     }
   }, [handleUnauthorized])
 
+  const loadStaff = useCallback(async () => {
+    setLoadingTab(true)
+    try {
+      const data = await api.getAdminStaff()
+      setStaffList(data)
+    } catch (err) {
+      if (!handleUnauthorized(err)) {
+        setNotice({ kind: 'error', text: extractErrorMessage(err, 'Failed to load staff accounts.') })
+      }
+    } finally {
+      setLoadingTab(false)
+    }
+  }, [handleUnauthorized])
+
   useEffect(() => {
     if (!user || user.role !== 'admin') return
     if (tab === 'overview') void loadOverview()
@@ -305,7 +336,8 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
     else if (tab === 'passes') void loadPasses()
     else if (tab === 'orders') void loadOrders()
     else if (tab === 'audit') void loadAudit()
-  }, [tab, user, loadOverview, loadEvents, loadPasses, loadOrders, loadAudit])
+    else if (tab === 'staff') void loadStaff()
+  }, [tab, user, loadOverview, loadEvents, loadPasses, loadOrders, loadAudit, loadStaff])
 
   const openOrderDetail = useCallback(
     async (orderId: string) => {
@@ -362,6 +394,12 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
     setPasses([])
     setOrders([])
     setAuditRows([])
+    setStaffList([])
+    setShowAddStaffForm(false)
+    setStaffForm({ username: '', password: '', role: 'scanner', active: true })
+    setPasswordTarget(null)
+    setNewPasswordDraft('')
+    setBusyStaffId(null)
     setSelectedOrderId(null)
     setSelectedOrder(null)
     setNotice(null)
@@ -635,6 +673,154 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
     })
   }
 
+  // Staff management handlers
+  const handleCreateStaff = async (e: FormEvent) => {
+    e.preventDefault()
+    const username = staffForm.username.trim()
+    const password = staffForm.password
+    if (username.length < 3 || username.length > 40 || !/^[a-zA-Z0-9._-]+$/.test(username)) {
+      setNotice({
+        kind: 'error',
+        text: 'Username must be 3–40 characters using only letters, numbers, dots, underscores, and hyphens.',
+      })
+      return
+    }
+    if (password.length < 12) {
+      setNotice({ kind: 'error', text: 'Password must be at least 12 characters.' })
+      return
+    }
+
+    setSavingStaff(true)
+    setNotice(null)
+    setStaffForm((prev) => ({ ...prev, password: '' }))
+    try {
+      const created = await api.createAdminStaff({
+        username,
+        password,
+        role: staffForm.role,
+        active: staffForm.active,
+      })
+      setShowAddStaffForm(false)
+      setStaffForm({ username: '', password: '', role: 'scanner', active: true })
+      setNotice({ kind: 'success', text: `Staff account "${created.username}" (${created.role}) created.` })
+      await loadStaff()
+    } catch (err) {
+      if (!handleUnauthorized(err)) {
+        setNotice({ kind: 'error', text: extractErrorMessage(err, 'Failed to create staff account.') })
+      }
+    } finally {
+      setSavingStaff(false)
+    }
+  }
+
+  const requestRoleChange = (member: AdminStaffMember, nextRole: StaffRole) => {
+    if (nextRole === member.role) return
+    setConfirmDialog({
+      title: 'Change Staff Role',
+      message: `Change "${member.username}" from ${member.role} to ${nextRole}? All active sessions for this user will be signed out.`,
+      confirmLabel: `Switch to ${nextRole}`,
+      onConfirm: async () => {
+        setBusyStaffId(member.id)
+        try {
+          await api.updateAdminStaff(member.id, { role: nextRole })
+          setNotice({ kind: 'success', text: `Updated "${member.username}" role to ${nextRole}.` })
+          await loadStaff()
+        } finally {
+          setBusyStaffId(null)
+        }
+      },
+    })
+  }
+
+  const requestToggleStaffActive = (member: AdminStaffMember) => {
+    if (member.active) {
+      setConfirmDialog({
+        title: 'Deactivate Staff Account',
+        message: `Deactivate "${member.username}"? They will no longer be able to sign in and all active sessions will be signed out immediately.`,
+        confirmLabel: 'Deactivate',
+        onConfirm: async () => {
+          setBusyStaffId(member.id)
+          try {
+            await api.updateAdminStaff(member.id, { active: false })
+            setNotice({ kind: 'success', text: `Deactivated "${member.username}".` })
+            await loadStaff()
+          } finally {
+            setBusyStaffId(null)
+          }
+        },
+      })
+      return
+    }
+
+    void (async () => {
+      setBusyStaffId(member.id)
+      setNotice(null)
+      try {
+        await api.updateAdminStaff(member.id, { active: true })
+        setNotice({ kind: 'success', text: `Reactivated "${member.username}".` })
+        await loadStaff()
+      } catch (err) {
+        if (!handleUnauthorized(err)) {
+          setNotice({ kind: 'error', text: extractErrorMessage(err, 'Failed to reactivate staff account.') })
+        }
+      } finally {
+        setBusyStaffId(null)
+      }
+    })()
+  }
+
+  const handleSavePassword = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!passwordTarget) return
+    const nextPassword = newPasswordDraft
+    if (nextPassword.length < 12) {
+      setNotice({ kind: 'error', text: 'New password must be at least 12 characters.' })
+      return
+    }
+
+    const target = passwordTarget
+    setSavingPassword(true)
+    setNotice(null)
+    setNewPasswordDraft('')
+    try {
+      await api.updateAdminStaff(target.id, { password: nextPassword })
+      setPasswordTarget(null)
+      setNotice({
+        kind: 'success',
+        text: `Password updated for "${target.username}". Active sessions have been signed out.`,
+      })
+      await loadStaff()
+    } catch (err) {
+      if (!handleUnauthorized(err)) {
+        setNotice({ kind: 'error', text: extractErrorMessage(err, 'Failed to update password.') })
+      }
+    } finally {
+      setSavingPassword(false)
+    }
+  }
+
+  const requestDeleteStaff = (member: AdminStaffMember) => {
+    setConfirmDialog({
+      title: 'Delete Staff Account',
+      message: `Permanently delete "${member.username}" (${member.role})? This revokes all active sessions and cannot be undone.`,
+      confirmLabel: 'Delete Staff',
+      onConfirm: async () => {
+        setBusyStaffId(member.id)
+        try {
+          await api.deleteAdminStaff(member.id)
+          if (passwordTarget?.id === member.id) {
+            setPasswordTarget(null)
+            setNewPasswordDraft('')
+          }
+          setNotice({ kind: 'success', text: `Deleted staff account "${member.username}".` })
+          await loadStaff()
+        } finally {
+          setBusyStaffId(null)
+        }
+      },
+    })
+  }
+
   const runConfirmAction = async () => {
     if (!confirmDialog) return
     setConfirmBusy(true)
@@ -815,6 +1001,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                     { id: 'passes', label: 'Passes' },
                     { id: 'orders', label: 'Orders' },
                     { id: 'audit', label: 'Audit' },
+                    { id: 'staff', label: 'Staff' },
                   ] as const
                 ).map((item) => (
                   <button
@@ -1734,6 +1921,315 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                             </td>
                           </tr>
                         ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* ── STAFF TAB ── */}
+            {tab === 'staff' && (
+              <div className="space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-heading text-lg font-bold uppercase tracking-wider text-[#F2E9D7]">
+                      Staff Accounts
+                    </h2>
+                    <p className="font-body text-xs text-[#A7A095]">
+                      {staffList.length} total ·{' '}
+                      {staffList.filter((s) => s.role === 'admin' && s.active).length} active admins ·{' '}
+                      {staffList.filter((s) => s.role === 'scanner' && s.active).length} active scanners
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => void loadStaff()}
+                      className="font-heading text-xs uppercase tracking-wider text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                    >
+                      Refresh
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStaffForm({ username: '', password: '', role: 'scanner', active: true })
+                        setShowAddStaffForm((prev) => !prev)
+                      }}
+                      className="bg-[#C5A15A] px-4 py-2 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#0B0B0A] hover:bg-[#F2E9D7] transition-colors cursor-pointer"
+                    >
+                      + Add Staff
+                    </button>
+                  </div>
+                </div>
+
+                {showAddStaffForm && (
+                  <form
+                    onSubmit={(e) => void handleCreateStaff(e)}
+                    className="border-2 border-[#C5A15A]/50 bg-[#191816] p-5 space-y-4"
+                  >
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-heading text-sm font-bold uppercase tracking-[0.2em] text-[#C5A15A]">
+                        New Staff Account
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAddStaffForm(false)
+                          setStaffForm((prev) => ({ ...prev, password: '' }))
+                        }}
+                        className="font-mono text-xs uppercase text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                      <Field label="Username * (3–40 chars)">
+                        <input
+                          required
+                          minLength={3}
+                          maxLength={40}
+                          autoComplete="off"
+                          value={staffForm.username}
+                          onChange={(e) => setStaffForm({ ...staffForm, username: e.target.value })}
+                          placeholder="gate2"
+                          className={inputClass}
+                        />
+                      </Field>
+                      <Field label="Password * (min 12 chars)">
+                        <input
+                          required
+                          type="password"
+                          minLength={12}
+                          maxLength={256}
+                          autoComplete="new-password"
+                          value={staffForm.password}
+                          onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })}
+                          placeholder="At least 12 characters"
+                          className={inputClass}
+                        />
+                      </Field>
+                      <Field label="Role *">
+                        <select
+                          value={staffForm.role}
+                          onChange={(e) => setStaffForm({ ...staffForm, role: e.target.value as StaffRole })}
+                          className={inputClass}
+                        >
+                          <option value="scanner">scanner (Gate Scanner only)</option>
+                          <option value="admin">admin (Full Dashboard)</option>
+                        </select>
+                      </Field>
+                    </div>
+
+                    <label className="inline-flex items-center gap-2 font-body text-xs text-[#F2E9D7] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={staffForm.active}
+                        onChange={(e) => setStaffForm({ ...staffForm, active: e.target.checked })}
+                        className="accent-[#C5A15A]"
+                      />
+                      Active immediately
+                    </label>
+
+                    <div className="flex justify-end gap-3 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAddStaffForm(false)
+                          setStaffForm((prev) => ({ ...prev, password: '' }))
+                        }}
+                        className="border border-white/20 px-4 py-2 font-heading text-xs font-bold uppercase tracking-wider text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={savingStaff}
+                        className="bg-[#C5A15A] px-5 py-2 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#0B0B0A] hover:bg-[#F2E9D7] disabled:opacity-50 cursor-pointer"
+                      >
+                        {savingStaff ? 'Creating…' : 'Create Staff'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {passwordTarget && (
+                  <form
+                    onSubmit={(e) => void handleSavePassword(e)}
+                    className="border-2 border-[#C5A15A]/50 bg-[#191816] p-5 space-y-4"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="font-heading text-sm font-bold uppercase tracking-[0.2em] text-[#C5A15A]">
+                          Change Password · {passwordTarget.username}
+                        </h3>
+                        <p className="mt-1 font-body text-xs text-[#A7A095]">
+                          Saving signs out all active sessions for this user
+                          {passwordTarget.id === user.id ? ' (including your current session)' : ''}.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPasswordTarget(null)
+                          setNewPasswordDraft('')
+                        }}
+                        className="font-mono text-xs uppercase text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+
+                    <div className="max-w-md">
+                      <Field label="New Password (min 12 chars)">
+                        <input
+                          required
+                          type="password"
+                          minLength={12}
+                          maxLength={256}
+                          autoComplete="new-password"
+                          value={newPasswordDraft}
+                          onChange={(e) => setNewPasswordDraft(e.target.value)}
+                          placeholder="Enter new password"
+                          className={inputClass}
+                        />
+                      </Field>
+                    </div>
+
+                    <div className="flex justify-end gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPasswordTarget(null)
+                          setNewPasswordDraft('')
+                        }}
+                        className="border border-white/20 px-4 py-2 font-heading text-xs font-bold uppercase tracking-wider text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={savingPassword}
+                        className="bg-[#C5A15A] px-5 py-2 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#0B0B0A] hover:bg-[#F2E9D7] disabled:opacity-50 cursor-pointer"
+                      >
+                        {savingPassword ? 'Saving…' : 'Save Password'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="overflow-x-auto border border-[#C5A15A]/25 bg-[#191816]">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[#C5A15A]/20 font-heading uppercase tracking-wider text-[#C5A15A]">
+                        <th className="p-3">Username</th>
+                        <th className="p-3">Role</th>
+                        <th className="p-3">Status</th>
+                        <th className="p-3">Active Sessions</th>
+                        <th className="p-3">Created</th>
+                        <th className="p-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/10">
+                      {staffList.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="p-6 text-center text-[#A7A095]">
+                            No staff accounts found.
+                          </td>
+                        </tr>
+                      ) : (
+                        (() => {
+                          const activeAdminCount = staffList.filter((m) => m.role === 'admin' && m.active).length
+                          return staffList.map((member) => {
+                            const isSelf = member.id === user.id
+                            const isLastActiveAdmin =
+                              member.role === 'admin' && member.active && activeAdminCount <= 1
+                            const lockReason = isSelf
+                              ? 'Cannot modify or delete your own active account'
+                              : isLastActiveAdmin
+                                ? 'At least one active admin must remain'
+                                : undefined
+                            const rowBusy = busyStaffId === member.id
+
+                            return (
+                              <tr key={member.id}>
+                                <td className="p-3 font-mono font-bold text-[#F2E9D7]">
+                                  <span>{member.username}</span>
+                                  {isSelf && (
+                                    <span className="ml-2 border border-[#C5A15A]/50 bg-[#C5A15A]/15 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#C5A15A]">
+                                      YOU
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="p-3">
+                                  <select
+                                    aria-label={`Role for ${member.username}`}
+                                    value={member.role}
+                                    disabled={isSelf || isLastActiveAdmin || rowBusy}
+                                    title={lockReason}
+                                    onChange={(e) => requestRoleChange(member, e.target.value as StaffRole)}
+                                    className="border border-[#C5A15A]/30 bg-[#0B0B0A] px-2.5 py-1 font-mono text-xs text-[#F2E9D7] focus:border-[#C5A15A] focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+                                  >
+                                    <option value="admin">admin</option>
+                                    <option value="scanner">scanner</option>
+                                  </select>
+                                </td>
+                                <td className="p-3">
+                                  <span
+                                    className={`inline-block border px-2 py-0.5 font-mono text-[10px] uppercase ${
+                                      member.active
+                                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                                        : 'border-red-500/40 bg-red-500/15 text-red-300'
+                                    }`}
+                                  >
+                                    {member.active ? 'Active' : 'Inactive'}
+                                  </span>
+                                </td>
+                                <td className="p-3 font-mono text-[#A7A095]">{member.session_count}</td>
+                                <td className="p-3 font-mono text-[11px] text-[#A7A095] whitespace-nowrap">
+                                  {formatDateTime(member.created_at)}
+                                </td>
+                                <td className="p-3 text-right">
+                                  <div className="inline-flex flex-wrap justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={rowBusy}
+                                      onClick={() => {
+                                        setPasswordTarget(member)
+                                        setNewPasswordDraft('')
+                                      }}
+                                      className="border border-[#C5A15A]/45 px-2.5 py-1 font-heading text-[11px] font-bold uppercase tracking-wider text-[#C5A15A] hover:bg-[#C5A15A] hover:text-[#0B0B0A] disabled:opacity-50 cursor-pointer"
+                                    >
+                                      Password
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        rowBusy ||
+                                        (member.active && (isSelf || isLastActiveAdmin))
+                                      }
+                                      title={member.active ? lockReason : undefined}
+                                      onClick={() => requestToggleStaffActive(member)}
+                                      className="border border-white/25 px-2.5 py-1 font-heading text-[11px] font-bold uppercase tracking-wider text-[#F2E9D7] hover:border-[#C5A15A] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                                    >
+                                      {member.active ? 'Deactivate' : 'Activate'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={rowBusy || isSelf || isLastActiveAdmin}
+                                      title={lockReason}
+                                      onClick={() => requestDeleteStaff(member)}
+                                      className="border border-red-500/45 px-2.5 py-1 font-heading text-[11px] font-bold uppercase tracking-wider text-red-300 hover:bg-red-600 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                                    >
+                                      Delete
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            )
+                          })
+                        })()
                       )}
                     </tbody>
                   </table>

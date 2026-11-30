@@ -21,7 +21,7 @@ process.env.RESEND_API_KEY = 're_test_stub_key'
 process.env.EMAIL_FROM = 'BEL Tickets <tickets@belofficial.in>'
 
 const { default: Fastify } = await import('fastify')
-const { hashPassword } = await import('../src/lib/auth.js')
+const { hashPassword, verifyPassword } = await import('../src/lib/auth.js')
 const { sendTicketEmail } = await import('../src/lib/email.js')
 const { authRoutes } = await import('../src/routes/auth.js')
 const { adminRoutes } = await import('../src/routes/admin.js')
@@ -34,6 +34,7 @@ interface StaffRow {
   password_hash: string
   role: 'admin' | 'scanner'
   active: boolean
+  created_at: string
 }
 
 interface SessionRow {
@@ -137,6 +138,7 @@ class StubDb {
   emailDeliveries: EmailDeliveryRow[] = []
   recoveryOtps: RecoveryOtpRow[] = []
   auditLogs: AuditLogRow[] = []
+  onStaffLock?: () => void
 
   private res<T extends QueryResultRow>(rows: T[], rowCount = rows.length): QueryResult<T> {
     return { command: 'SQL', oid: 0, fields: [], rows, rowCount }
@@ -171,6 +173,160 @@ class StubDb {
     if (sql.startsWith('delete from staff_sessions where token_hash = $1')) {
       const deleted = this.sessions.delete(String(params[0]))
       return this.res<T>([], deleted ? 1 : 0)
+    }
+
+    // Staff management: list staff with unexpired session counts
+    if (sql.startsWith('select s.id, s.username, s.role, s.active, s.created_at, count(ss.token_hash)')) {
+      const now = Date.now()
+      const rows = [...this.staff]
+        .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.username.localeCompare(b.username))
+        .map((s) => {
+          let sessionCount = 0
+          for (const sess of this.sessions.values()) {
+            if (sess.staff_id === s.id && sess.expires_at > now) sessionCount += 1
+          }
+          return {
+            id: s.id,
+            username: s.username,
+            role: s.role,
+            active: s.active,
+            created_at: s.created_at,
+            session_count: sessionCount,
+          }
+        })
+      return this.res<T>(rows as unknown as T[])
+    }
+
+    // Staff management: case-insensitive username uniqueness checks
+    if (sql === 'select 1 from staff where lower(username) = lower($1) limit 1') {
+      const username = String(params[0]).toLowerCase()
+      const exists = this.staff.some((s) => s.username.toLowerCase() === username)
+      return this.res<T>(exists ? ([{ '?column?': 1 }] as unknown as T[]) : [], exists ? 1 : 0)
+    }
+    if (sql === 'select 1 from staff where lower(username) = lower($1) and id <> $2 limit 1') {
+      const username = String(params[0]).toLowerCase()
+      const excludeId = String(params[1])
+      const exists = this.staff.some((s) => s.username.toLowerCase() === username && s.id !== excludeId)
+      return this.res<T>(exists ? ([{ '?column?': 1 }] as unknown as T[]) : [], exists ? 1 : 0)
+    }
+
+    // Staff management: insert
+    if (sql.startsWith('insert into staff (username, password_hash, role, active)')) {
+      const username = String(params[0])
+      if (this.staff.some((s) => s.username.toLowerCase() === username.toLowerCase())) {
+        throw Object.assign(new Error('duplicate username'), { code: '23505' })
+      }
+      const row: StaffRow = {
+        id: randomUUID(),
+        username,
+        password_hash: String(params[1]),
+        role: params[2] as 'admin' | 'scanner',
+        active: Boolean(params[3]),
+        created_at: new Date().toISOString(),
+      }
+      this.staff.push(row)
+      return this.res<T>(
+        [
+          {
+            id: row.id,
+            username: row.username,
+            role: row.role,
+            active: row.active,
+            created_at: row.created_at,
+          } as unknown as T,
+        ],
+        1,
+      )
+    }
+
+    // Staff management: lock target + active admins FOR UPDATE
+    if (sql.startsWith('select id, username, role, active, created_at from staff where id = $1 or')) {
+      this.onStaffLock?.()
+      const targetId = String(params[0])
+      const rows = this.staff
+        .filter((s) => s.id === targetId || (s.role === 'admin' && s.active))
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .map((s) => ({
+          id: s.id,
+          username: s.username,
+          role: s.role,
+          active: s.active,
+          created_at: s.created_at,
+        }))
+      return this.res<T>(rows as unknown as T[])
+    }
+
+    // Staff management: update with password
+    if (sql.startsWith('update staff set username = $1, role = $2, active = $3, password_hash = $4 where id = $5')) {
+      const username = String(params[0])
+      const id = String(params[4])
+      if (this.staff.some((s) => s.username.toLowerCase() === username.toLowerCase() && s.id !== id)) {
+        throw Object.assign(new Error('duplicate username'), { code: '23505' })
+      }
+      const row = this.staff.find((s) => s.id === id)
+      if (!row) return this.res<T>([], 0)
+      row.username = username
+      row.role = params[1] as 'admin' | 'scanner'
+      row.active = Boolean(params[2])
+      row.password_hash = String(params[3])
+      return this.res<T>(
+        [{ id: row.id, username: row.username, role: row.role, active: row.active, created_at: row.created_at } as unknown as T],
+        1,
+      )
+    }
+
+    // Staff management: update without password
+    if (sql.startsWith('update staff set username = $1, role = $2, active = $3 where id = $4')) {
+      const username = String(params[0])
+      const id = String(params[3])
+      if (this.staff.some((s) => s.username.toLowerCase() === username.toLowerCase() && s.id !== id)) {
+        throw Object.assign(new Error('duplicate username'), { code: '23505' })
+      }
+      const row = this.staff.find((s) => s.id === id)
+      if (!row) return this.res<T>([], 0)
+      row.username = username
+      row.role = params[1] as 'admin' | 'scanner'
+      row.active = Boolean(params[2])
+      return this.res<T>(
+        [{ id: row.id, username: row.username, role: row.role, active: row.active, created_at: row.created_at } as unknown as T],
+        1,
+      )
+    }
+
+    // Staff management: revoke sessions for staff_id
+    if (sql === 'delete from staff_sessions where staff_id = $1') {
+      const staffId = String(params[0])
+      let deleted = 0
+      for (const [tokenHash, sess] of this.sessions.entries()) {
+        if (sess.staff_id === staffId) {
+          this.sessions.delete(tokenHash)
+          deleted += 1
+        }
+      }
+      return this.res<T>([], deleted)
+    }
+
+    // Staff management: count unexpired sessions for staff_id
+    if (sql === 'select count(*)::int as cnt from staff_sessions where staff_id = $1 and expires_at > now()') {
+      const staffId = String(params[0])
+      const now = Date.now()
+      let cnt = 0
+      for (const sess of this.sessions.values()) {
+        if (sess.staff_id === staffId && sess.expires_at > now) cnt += 1
+      }
+      return this.res<T>([{ cnt } as unknown as T])
+    }
+
+    // Staff management: delete staff (cascades staff_sessions)
+    if (sql === 'delete from staff where id = $1') {
+      const staffId = String(params[0])
+      const idx = this.staff.findIndex((s) => s.id === staffId)
+      if (idx === -1) return this.res<T>([], 0)
+      this.staff.splice(idx, 1)
+      for (const [tokenHash, sess] of this.sessions.entries()) {
+        if (sess.staff_id === staffId) this.sessions.delete(tokenHash)
+      }
+      return this.res<T>([], 1)
     }
 
     // Auth: getStaffFromRequest
@@ -471,6 +627,7 @@ db.staff.push(
     password_hash: await hashPassword('SuperStrongAdminPass123!'),
     role: 'admin',
     active: true,
+    created_at: '2026-11-01T00:00:00.000Z',
   },
   {
     id: scannerId,
@@ -478,6 +635,7 @@ db.staff.push(
     password_hash: await hashPassword('GateScannerPass123!'),
     role: 'scanner',
     active: true,
+    created_at: '2026-11-01T00:01:00.000Z',
   },
 )
 
@@ -841,5 +999,283 @@ const scannerCookie = extractCookie(scannerLogin.headers['set-cookie'])
   assert.match(missingKeyResult.error ?? '', /RESEND_API_KEY/)
 }
 
+// --- Test 7: Admin can create & list staff ---
+let admin2Id = ''
+{
+  const createRes = await app.inject({
+    method: 'POST',
+    url: '/api/admin/staff',
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+    payload: {
+      username: 'admin2',
+      password: 'SecondAdminPassword!99',
+      role: 'admin',
+      active: true,
+    },
+  })
+  assert.equal(createRes.statusCode, 201, `expected 201, got ${createRes.statusCode}: ${createRes.body}`)
+  const created = createRes.json() as Record<string, unknown>
+  assert.equal('password_hash' in created, false)
+  assert.equal(created.username, 'admin2')
+  assert.equal(created.role, 'admin')
+  assert.equal(created.active, true)
+  assert.equal(created.session_count, 0)
+  admin2Id = String(created.id)
+
+  const stored = db.staff.find((s) => s.id === admin2Id)
+  assert.ok(stored)
+  assert.equal(await verifyPassword('SecondAdminPassword!99', stored.password_hash), true)
+
+  const listRes = await app.inject({
+    method: 'GET',
+    url: '/api/admin/staff',
+    headers: { cookie: adminCookie },
+  })
+  assert.equal(listRes.statusCode, 200)
+  assert.equal(listRes.headers['cache-control'], 'no-store')
+  const list = listRes.json() as Record<string, unknown>[]
+  assert.equal(list.length, 3)
+  for (const row of list) {
+    assert.deepEqual(Object.keys(row).sort(), [
+      'active',
+      'created_at',
+      'id',
+      'role',
+      'session_count',
+      'username',
+    ])
+  }
+}
+
+// --- Test 8: Scanner gets 403 on all staff endpoints with zero DB writes ---
+{
+  const staffCountBefore = db.staff.length
+  const auditCountBefore = db.auditLogs.length
+
+  const scannerGet = await app.inject({
+    method: 'GET',
+    url: '/api/admin/staff',
+    headers: { cookie: scannerCookie },
+  })
+  assert.equal(scannerGet.statusCode, 403)
+  assert.equal((scannerGet.json() as { error: string }).error, 'FORBIDDEN')
+
+  const scannerPost = await app.inject({
+    method: 'POST',
+    url: '/api/admin/staff',
+    headers: { cookie: scannerCookie, origin: VALID_ORIGIN },
+    payload: { username: 'rogue', password: 'RoguePassword123!', role: 'admin' },
+  })
+  assert.equal(scannerPost.statusCode, 403)
+  assert.equal((scannerPost.json() as { error: string }).error, 'FORBIDDEN')
+
+  const scannerPatch = await app.inject({
+    method: 'PATCH',
+    url: `/api/admin/staff/${admin2Id}`,
+    headers: { cookie: scannerCookie, origin: VALID_ORIGIN },
+    payload: { active: false },
+  })
+  assert.equal(scannerPatch.statusCode, 403)
+  assert.equal((scannerPatch.json() as { error: string }).error, 'FORBIDDEN')
+
+  const scannerDelete = await app.inject({
+    method: 'DELETE',
+    url: `/api/admin/staff/${admin2Id}`,
+    headers: { cookie: scannerCookie, origin: VALID_ORIGIN },
+  })
+  assert.equal(scannerDelete.statusCode, 403)
+  assert.equal((scannerDelete.json() as { error: string }).error, 'FORBIDDEN')
+
+  assert.equal(db.staff.length, staffCountBefore)
+  assert.equal(db.auditLogs.length, auditCountBefore)
+}
+
+// --- Test 9: Admin cannot delete, deactivate, or downgrade self ---
+{
+  const selfDelete = await app.inject({
+    method: 'DELETE',
+    url: `/api/admin/staff/${adminId}`,
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+  })
+  assert.equal(selfDelete.statusCode, 409)
+  assert.equal((selfDelete.json() as { error: string }).error, 'SELF_ACTION_FORBIDDEN')
+
+  const selfDeactivate = await app.inject({
+    method: 'PATCH',
+    url: `/api/admin/staff/${adminId}`,
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+    payload: { active: false },
+  })
+  assert.equal(selfDeactivate.statusCode, 409)
+  assert.equal((selfDeactivate.json() as { error: string }).error, 'SELF_ACTION_FORBIDDEN')
+
+  const selfDowngrade = await app.inject({
+    method: 'PATCH',
+    url: `/api/admin/staff/${adminId}`,
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+    payload: { role: 'scanner' },
+  })
+  assert.equal(selfDowngrade.statusCode, 409)
+  assert.equal((selfDowngrade.json() as { error: string }).error, 'SELF_ACTION_FORBIDDEN')
+}
+
+// --- Test 10: Cannot remove or demote last active admin (FOR UPDATE race check) ---
+{
+  const admin1Row = db.staff.find((s) => s.id === adminId)!
+  // Simulate concurrent deactivation of admin1 occurring between preHandler and FOR UPDATE lock
+  db.onStaffLock = () => {
+    admin1Row.active = false
+  }
+
+  try {
+    const delLast = await app.inject({
+      method: 'DELETE',
+      url: `/api/admin/staff/${admin2Id}`,
+      headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+    })
+    assert.equal(delLast.statusCode, 409)
+    assert.equal((delLast.json() as { error: string }).error, 'LAST_ACTIVE_ADMIN')
+
+    admin1Row.active = true
+    const deactivateLast = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/staff/${admin2Id}`,
+      headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+      payload: { active: false },
+    })
+    assert.equal(deactivateLast.statusCode, 409)
+    assert.equal((deactivateLast.json() as { error: string }).error, 'LAST_ACTIVE_ADMIN')
+
+    admin1Row.active = true
+    const demoteLast = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/staff/${admin2Id}`,
+      headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+      payload: { role: 'scanner' },
+    })
+    assert.equal(demoteLast.statusCode, 409)
+    assert.equal((demoteLast.json() as { error: string }).error, 'LAST_ACTIVE_ADMIN')
+  } finally {
+    db.onStaffLock = undefined
+    admin1Row.active = true
+  }
+}
+
+// --- Test 11: Password (and role/active) change invalidates sessions ---
+{
+  const newPass = 'updated-passphrase-99'
+  const patchRes = await app.inject({
+    method: 'PATCH',
+    url: `/api/admin/staff/${scannerId}`,
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+    payload: { password: newPass },
+  })
+  assert.equal(patchRes.statusCode, 200, `expected 200, got ${patchRes.statusCode}: ${patchRes.body}`)
+  const updated = patchRes.json() as { session_count: number }
+  assert.equal(updated.session_count, 0)
+
+  const remainingScannerSessions = [...db.sessions.values()].filter((s) => s.staff_id === scannerId)
+  assert.equal(remainingScannerSessions.length, 0)
+
+  const oldScannerCall = await app.inject({
+    method: 'POST',
+    url: '/api/admin/scan',
+    headers: { cookie: scannerCookie, origin: VALID_ORIGIN },
+    payload: { code: 'BELPASS12345' },
+  })
+  assert.equal(oldScannerCall.statusCode, 401)
+}
+
+// --- Test 12: Audit rows written for create/update/delete without secrets ---
+{
+  const tempRes = await app.inject({
+    method: 'POST',
+    url: '/api/admin/staff',
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+    payload: {
+      username: 'temp.staff',
+      password: 'TempSecretPassword!99',
+      role: 'scanner',
+      active: true,
+    },
+  })
+  assert.equal(tempRes.statusCode, 201)
+  const tempId = (tempRes.json() as { id: string }).id
+
+  const updRes = await app.inject({
+    method: 'PATCH',
+    url: `/api/admin/staff/${tempId}`,
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+    payload: { password: 'RotatedSecretPassword!88', role: 'admin' },
+  })
+  assert.equal(updRes.statusCode, 200)
+
+  const delRes = await app.inject({
+    method: 'DELETE',
+    url: `/api/admin/staff/${tempId}`,
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+  })
+  assert.equal(delRes.statusCode, 200)
+  assert.deepEqual(delRes.json(), { ok: true, id: tempId })
+
+  const createAudit = db.auditLogs.find((a) => a.action === 'staff.create' && a.entity_id === tempId)
+  const updateAudit = db.auditLogs.find((a) => a.action === 'staff.update' && a.entity_id === tempId)
+  const deleteAudit = db.auditLogs.find((a) => a.action === 'staff.delete' && a.entity_id === tempId)
+
+  for (const row of [createAudit, updateAudit, deleteAudit]) {
+    assert.ok(row, 'expected audit log row')
+    assert.equal(row.actor, adminId)
+    assert.equal(row.entity, 'staff')
+    assert.equal(row.entity_id, tempId)
+    assert.ok(row.ip)
+    const serialized = JSON.stringify(row.meta ?? {})
+    assert.equal(serialized.includes('TempSecretPassword!99'), false)
+    assert.equal(serialized.includes('RotatedSecretPassword!88'), false)
+    assert.equal(serialized.includes('password_hash'), false)
+    assert.equal(serialized.includes('token'), false)
+  }
+  assert.equal(updateAudit?.meta?.passwordReset, true)
+  assert.equal(updateAudit?.meta?.sessionsRevoked, true)
+}
+
+// --- Test 13: Case-insensitive duplicate username rejected ---
+{
+  const createGateOne = await app.inject({
+    method: 'POST',
+    url: '/api/admin/staff',
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+    payload: {
+      username: 'GateOne',
+      password: 'GateOnePassword!123',
+      role: 'scanner',
+    },
+  })
+  assert.equal(createGateOne.statusCode, 201)
+
+  for (const dupName of ['gateone', 'GATEONE']) {
+    const dupCreate = await app.inject({
+      method: 'POST',
+      url: '/api/admin/staff',
+      headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+      payload: {
+        username: dupName,
+        password: 'AnotherPassword!123',
+        role: 'scanner',
+      },
+    })
+    assert.equal(dupCreate.statusCode, 409)
+    assert.equal((dupCreate.json() as { error: string }).error, 'USERNAME_TAKEN')
+  }
+
+  const renameDup = await app.inject({
+    method: 'PATCH',
+    url: `/api/admin/staff/${scannerId}`,
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+    payload: { username: 'gAtEoNe' },
+  })
+  assert.equal(renameDup.statusCode, 409)
+  assert.equal((renameDup.json() as { error: string }).error, 'USERNAME_TAKEN')
+}
+
 await app.close()
-console.log('ALL ADMIN, EMAIL & RECOVERY TESTS PASSED (6/6)')
+console.log('ALL ADMIN, EMAIL, RECOVERY & STAFF TESTS PASSED (13/13)')

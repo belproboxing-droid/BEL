@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
 import { isUniqueViolation, pool, withTransaction, type TxClient } from '../db.js'
 import { env } from '../env.js'
-import { createRequireRole, writeAuditLog, type DbQuery } from '../lib/auth.js'
+import { createRequireRole, hashPassword, writeAuditLog, type DbQuery, type StaffRole } from '../lib/auth.js'
 import { sendTicketEmail, type EmailDeliveryResult } from '../lib/email.js'
 import { refundInFull } from '../lib/razorpay.js'
 
@@ -126,6 +126,50 @@ class RefundRuleError extends Error {
   ) {
     super(message)
   }
+}
+
+const StaffRoleEnum = z.enum(['admin', 'scanner'])
+
+const StaffUsernameSchema = z
+  .string()
+  .trim()
+  .min(3, 'Username must be at least 3 characters')
+  .max(40, 'Username must be at most 40 characters')
+  .regex(/^[a-zA-Z0-9._-]+$/, 'Username may contain only letters, numbers, dots, underscores, and hyphens')
+
+const StaffPasswordSchema = z
+  .string()
+  .min(12, 'Password must be at least 12 characters')
+  .max(256, 'Password must be at most 256 characters')
+
+const CreateStaffBody = z.object({
+  username: StaffUsernameSchema,
+  password: StaffPasswordSchema,
+  role: StaffRoleEnum,
+  active: z.boolean().default(true),
+})
+
+const UpdateStaffBody = z
+  .object({
+    username: StaffUsernameSchema.optional(),
+    password: StaffPasswordSchema.optional(),
+    role: StaffRoleEnum.optional(),
+    active: z.boolean().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, 'Provide at least one field to update')
+
+class StaffRuleError extends Error {
+  constructor(
+    public readonly statusCode: number,
+    public readonly code: string,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+function sanitizeZodIssues(issues: z.ZodIssue[]): { path: (string | number)[]; message: string }[] {
+  return issues.map((issue) => ({ path: issue.path, message: issue.message }))
 }
 
 export interface AdminRouteDeps {
@@ -1619,4 +1663,304 @@ export const adminRoutes: FastifyPluginAsync<AdminRouteDeps> = async (app, opts)
       at: row.at,
     }))
   })
+
+  // ─────────────────────────────────────────────────────────────
+  // Staff Management
+  // ─────────────────────────────────────────────────────────────
+
+  interface StaffRowDb {
+    id: string
+    username: string
+    role: StaffRole
+    active: boolean
+    created_at: string
+  }
+
+  async function lockStaffForMutation(
+    tx: TxClient,
+    targetId: string,
+  ): Promise<{ target: StaffRowDb; activeAdmins: number }> {
+    const { rows: lockedRows } = await tx.query<StaffRowDb>(
+      `select id, username, role, active, created_at
+         from staff
+        where id = $1 or (role = 'admin' and active = true)
+        order by id
+          for update`,
+      [targetId],
+    )
+    const target = lockedRows.find((r) => r.id === targetId)
+    if (!target) {
+      throw new StaffRuleError(404, 'STAFF_NOT_FOUND', 'Staff account not found')
+    }
+    const activeAdmins = lockedRows.filter((r) => r.role === 'admin' && r.active).length
+    return { target, activeAdmins }
+  }
+
+  function assertLastActiveAdminRemains(
+    target: StaffRowDb,
+    activeAdmins: number,
+    staysActiveAdmin: boolean,
+  ): void {
+    const wasActiveAdmin = target.role === 'admin' && target.active
+    if (wasActiveAdmin && !staysActiveAdmin && activeAdmins <= 1) {
+      throw new StaffRuleError(409, 'LAST_ACTIVE_ADMIN', 'At least one active admin must remain')
+    }
+  }
+
+  app.get('/admin/staff', { preHandler: [requireAdmin] }, async (_request, reply) => {
+    reply.header('cache-control', 'no-store')
+
+    const { rows } = await db.query<StaffRowDb & { session_count: number }>(
+      `select s.id, s.username, s.role, s.active, s.created_at,
+              count(ss.token_hash) filter (where ss.expires_at > now())::int as session_count
+         from staff s
+         left join staff_sessions ss on ss.staff_id = s.id
+        group by s.id
+        order by s.created_at asc, s.username asc`,
+    )
+
+    return rows.map((row) => ({
+      id: row.id,
+      username: row.username,
+      role: row.role,
+      active: row.active,
+      created_at: row.created_at,
+      session_count: row.session_count,
+    }))
+  })
+
+  app.post('/admin/staff', { preHandler: [requireAdmin] }, async (request, reply) => {
+    const parsed = CreateStaffBody.safeParse(request.body)
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'INVALID_BODY', issues: sanitizeZodIssues(parsed.error.issues) })
+    }
+
+    const { username, password, role, active } = parsed.data
+    const actor = request.staff!
+    const passwordHash = await hashPassword(password)
+
+    try {
+      const created = await runInTransaction(async (tx) => {
+        const dup = await tx.query('select 1 from staff where lower(username) = lower($1) limit 1', [username])
+        if ((dup.rowCount ?? 0) > 0) {
+          throw new StaffRuleError(409, 'USERNAME_TAKEN', 'Username is already taken')
+        }
+
+        const { rows } = await tx.query<StaffRowDb>(
+          `insert into staff (username, password_hash, role, active)
+           values ($1, $2, $3, $4)
+           returning id, username, role, active, created_at`,
+          [username, passwordHash, role, active],
+        )
+        const row = rows[0]!
+
+        await writeAuditLog(tx, {
+          actorId: actor.id,
+          action: 'staff.create',
+          entity: 'staff',
+          entityId: row.id,
+          meta: {
+            username: row.username,
+            role: row.role,
+            active: row.active,
+          },
+          ip: request.ip,
+        })
+
+        return row
+      })
+
+      return reply.code(201).send({
+        id: created.id,
+        username: created.username,
+        role: created.role,
+        active: created.active,
+        created_at: created.created_at,
+        session_count: 0,
+      })
+    } catch (err) {
+      if (err instanceof StaffRuleError) {
+        return reply.code(err.statusCode).send({ error: err.code, message: err.message })
+      }
+      if (isUniqueViolation(err)) {
+        return reply.code(409).send({ error: 'USERNAME_TAKEN', message: 'Username is already taken' })
+      }
+      throw err
+    }
+  })
+
+  app.patch<{ Params: { id: string } }>(
+    '/admin/staff/:id',
+    { preHandler: [requireAdmin] },
+    async (request, reply) => {
+      const idParsed = UuidParam.safeParse(request.params.id)
+      if (!idParsed.success) {
+        return reply.code(400).send({ error: 'INVALID_ID', message: 'Staff id must be a UUID' })
+      }
+
+      const bodyParsed = UpdateStaffBody.safeParse(request.body)
+      if (!bodyParsed.success) {
+        return reply.code(400).send({
+          error: 'INVALID_BODY',
+          issues: sanitizeZodIssues(bodyParsed.error.issues),
+        })
+      }
+
+      const targetId = idParsed.data
+      const body = bodyParsed.data
+      const actor = request.staff!
+      const passwordHash = body.password !== undefined ? await hashPassword(body.password) : undefined
+
+      try {
+        const result = await runInTransaction(async (tx) => {
+          const { target, activeAdmins } = await lockStaffForMutation(tx, targetId)
+
+          if (target.id === actor.id) {
+            if (body.active === false) {
+              throw new StaffRuleError(409, 'SELF_ACTION_FORBIDDEN', 'Cannot deactivate your own account')
+            }
+            if (body.role !== undefined && body.role !== 'admin') {
+              throw new StaffRuleError(409, 'SELF_ACTION_FORBIDDEN', 'Cannot downgrade your own role')
+            }
+          }
+
+          const staysActiveAdmin = (body.role ?? target.role) === 'admin' && (body.active ?? target.active)
+          assertLastActiveAdminRemains(target, activeAdmins, staysActiveAdmin)
+
+          if (body.username !== undefined) {
+            const dup = await tx.query(
+              'select 1 from staff where lower(username) = lower($1) and id <> $2 limit 1',
+              [body.username, target.id],
+            )
+            if ((dup.rowCount ?? 0) > 0) {
+              throw new StaffRuleError(409, 'USERNAME_TAKEN', 'Username is already taken')
+            }
+          }
+
+          const nextUsername = body.username ?? target.username
+          const nextRole = body.role ?? target.role
+          const nextActive = body.active ?? target.active
+
+          const updateRes =
+            passwordHash !== undefined
+              ? await tx.query<StaffRowDb>(
+                  `update staff
+                      set username = $1, role = $2, active = $3, password_hash = $4
+                    where id = $5
+                    returning id, username, role, active, created_at`,
+                  [nextUsername, nextRole, nextActive, passwordHash, target.id],
+                )
+              : await tx.query<StaffRowDb>(
+                  `update staff
+                      set username = $1, role = $2, active = $3
+                    where id = $4
+                    returning id, username, role, active, created_at`,
+                  [nextUsername, nextRole, nextActive, target.id],
+                )
+
+          const updated = updateRes.rows[0]!
+
+          const invalidateSessions =
+            body.password !== undefined ||
+            (body.role !== undefined && body.role !== target.role) ||
+            (body.active !== undefined && body.active !== target.active)
+
+          if (invalidateSessions) {
+            await tx.query('delete from staff_sessions where staff_id = $1', [target.id])
+          }
+
+          let sessionCount = 0
+          if (!invalidateSessions) {
+            const countRes = await tx.query<{ cnt: number }>(
+              'select count(*)::int as cnt from staff_sessions where staff_id = $1 and expires_at > now()',
+              [target.id],
+            )
+            sessionCount = countRes.rows[0]?.cnt ?? 0
+          }
+
+          await writeAuditLog(tx, {
+            actorId: actor.id,
+            action: 'staff.update',
+            entity: 'staff',
+            entityId: updated.id,
+            meta: {
+              username: updated.username,
+              role: updated.role,
+              active: updated.active,
+              passwordReset: Boolean(body.password),
+              sessionsRevoked: invalidateSessions,
+            },
+            ip: request.ip,
+          })
+
+          return {
+            id: updated.id,
+            username: updated.username,
+            role: updated.role,
+            active: updated.active,
+            created_at: updated.created_at,
+            session_count: sessionCount,
+          }
+        })
+
+        return result
+      } catch (err) {
+        if (err instanceof StaffRuleError) {
+          return reply.code(err.statusCode).send({ error: err.code, message: err.message })
+        }
+        if (isUniqueViolation(err)) {
+          return reply.code(409).send({ error: 'USERNAME_TAKEN', message: 'Username is already taken' })
+        }
+        throw err
+      }
+    },
+  )
+
+  app.delete<{ Params: { id: string } }>(
+    '/admin/staff/:id',
+    { preHandler: [requireAdmin] },
+    async (request, reply) => {
+      const idParsed = UuidParam.safeParse(request.params.id)
+      if (!idParsed.success) {
+        return reply.code(400).send({ error: 'INVALID_ID', message: 'Staff id must be a UUID' })
+      }
+
+      const targetId = idParsed.data
+      const actor = request.staff!
+
+      try {
+        await runInTransaction(async (tx) => {
+          const { target, activeAdmins } = await lockStaffForMutation(tx, targetId)
+
+          if (target.id === actor.id) {
+            throw new StaffRuleError(409, 'SELF_ACTION_FORBIDDEN', 'Cannot delete your own account')
+          }
+
+          assertLastActiveAdminRemains(target, activeAdmins, false)
+
+          await tx.query('delete from staff where id = $1', [target.id])
+
+          await writeAuditLog(tx, {
+            actorId: actor.id,
+            action: 'staff.delete',
+            entity: 'staff',
+            entityId: target.id,
+            meta: {
+              username: target.username,
+              role: target.role,
+              active: target.active,
+            },
+            ip: request.ip,
+          })
+        })
+
+        return { ok: true, id: targetId }
+      } catch (err) {
+        if (err instanceof StaffRuleError) {
+          return reply.code(err.statusCode).send({ error: err.code, message: err.message })
+        }
+        throw err
+      }
+    },
+  )
 }

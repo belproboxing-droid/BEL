@@ -1849,6 +1849,15 @@ export default function TicketsPage({
             )}
           </>
         )}
+
+        <div className="mt-10 pt-6 border-t border-white/10 text-center">
+          <a
+            href="#/recover"
+            className="font-body text-xs text-[#A7A095] hover:text-[#C5A15A] transition-colors"
+          >
+            Lost your ticket? <span className="text-[#C5A15A]">Recover it →</span>
+          </a>
+        </div>
       </main>
     </div>
   )

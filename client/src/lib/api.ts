@@ -77,6 +77,24 @@ export interface StaffUser {
   role: StaffRole
 }
 
+export interface AdminStaffMember {
+  id: string
+  username: string
+  role: StaffRole
+  active: boolean
+  created_at: string
+  session_count: number
+}
+
+export interface CreateAdminStaffInput {
+  username: string
+  password: string
+  role: StaffRole
+  active?: boolean
+}
+
+export type UpdateAdminStaffInput = Partial<CreateAdminStaffInput>
+
 export interface StaffScanEntry {
   code: string
   holderName: string
@@ -419,6 +437,22 @@ export const api = {
 
   getAdminAuditLog: (limit = 100) =>
     request<AuditLogDto[]>(`/admin/audit-log?limit=${encodeURIComponent(String(limit))}`),
+
+  getAdminStaff: () => request<AdminStaffMember[]>('/admin/staff'),
+  createAdminStaff: (input: CreateAdminStaffInput) =>
+    request<AdminStaffMember>('/admin/staff', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  updateAdminStaff: (id: string, input: UpdateAdminStaffInput) =>
+    request<AdminStaffMember>(`/admin/staff/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }),
+  deleteAdminStaff: (id: string) =>
+    request<{ ok: boolean; id: string }>(`/admin/staff/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
 
   // Phone-based Ticket Recovery
   requestTicketRecovery: (phone: string) =>
