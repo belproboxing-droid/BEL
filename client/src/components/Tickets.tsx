@@ -66,7 +66,7 @@ export default function Tickets() {
 
           {/* Space below the bell on desktop: Ringside VIP Privileges Card (padded nicely from screen edge) */}
           <div className="mt-3 xl:mt-4 pl-6 xl:pl-8 pr-2">
-            <div className="p-4 xl:p-4.5 bg-[#141210]/95 border border-[#C5A15A]/35 shadow-[0_8px_28px_rgba(0,0,0,0.7)] backdrop-blur-md relative overflow-hidden">
+            <div className="p-4 xl:p-4.5 bg-[#141210]/95 border border-[#C5A15A]/35 shadow-[0_8px_28px_rgba(0,0,0,0.7)] relative overflow-hidden">
               <div className="flex items-center justify-between pb-2.5 border-b border-white/10">
                 <div className="flex items-center gap-2">
                   <img src={belLogo} alt="BEL Official Crest" className="w-4 h-4 object-contain filter drop-shadow-[0_1px_4px_rgba(197,161,90,0.5)]" />
@@ -118,7 +118,7 @@ export default function Tickets() {
         <div className="relative z-10 flex-1 min-w-0 w-full flex flex-col justify-center">
 
           {/* Eyebrow - Placed right up at the top */}
-          <div className="inline-flex items-center gap-2 px-3 py-1 border border-[#C5A15A]/40 bg-[#161513]/85 backdrop-blur-sm mb-3 sm:mb-3.5 w-fit shadow-[0_4px_16px_rgba(0,0,0,0.6)]">
+          <div className="inline-flex items-center gap-2 px-3 py-1 border border-[#C5A15A]/40 bg-[#161513]/92 mb-3 sm:mb-3.5 w-fit shadow-[0_4px_16px_rgba(0,0,0,0.6)]">
             <img src={belLogo} alt="BEL" className="w-3.5 h-3.5 object-contain filter drop-shadow-[0_1px_4px_rgba(197,161,90,0.5)]" />
             <ScrollTypeText
               as="span"
@@ -175,7 +175,7 @@ export default function Tickets() {
             ].map((item, idx) => (
               <div
                 key={idx}
-                className="border border-white/10 bg-[#161513]/75 backdrop-blur-sm p-2 sm:p-2.5 text-center transition-colors hover:border-[#C5A15A]/40"
+                className="border border-white/10 bg-[#161513]/90 p-2 sm:p-2.5 text-center transition-colors hover:border-[#C5A15A]/40"
               >
                 <div className="font-display text-sm sm:text-base lg:text-lg font-bold text-[#C5A15A]">
                   {item.val}
@@ -202,7 +202,7 @@ export default function Tickets() {
                 <a
                   key={i}
                   href={`#/tickets?id=${ev.id}`}
-                  className="group block p-2 sm:p-2.5 border border-white/10 bg-[#161513]/80 backdrop-blur-sm hover:border-[#C5A15A]/70 hover:bg-[#1c1a17] transition-all cursor-pointer text-left shadow-[0_4px_16px_rgba(0,0,0,0.5)]"
+                  className="group block p-2 sm:p-2.5 border border-white/10 bg-[#161513]/92 hover:border-[#C5A15A]/70 hover:bg-[#1c1a17] transition-all cursor-pointer text-left shadow-[0_4px_16px_rgba(0,0,0,0.5)]"
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-heading text-[7.5px] tracking-wider text-[#A7A095] uppercase">

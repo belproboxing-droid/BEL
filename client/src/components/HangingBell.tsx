@@ -164,21 +164,76 @@ export default function HangingBell() {
       beam: beamSrc, chain: chainSrc, bell: bellSrc, clapper: clapperSrc,
     }
     let left = 4, ready = false
-    Object.keys(srcs).forEach((name) => {
-      const im = new Image()
-      im.onload = () => { if (--left === 0) ready = true }
-      im.src = srcs[name]
-      imgMap[name] = im
-    })
+
+    /* ---- offscreen shadow caches (avoids expensive per-frame canvas shadowBlur) ---- */
+    const BELL_PAD_V = 96
+    let beamCache: HTMLCanvasElement | null = null
+    let bellCache: HTMLCanvasElement | null = null
 
     /* ---- view ---- */
-    let CW = 0, CH = 0, S = 1, dpr = 1, vx0 = 0
+    let CW = 0, CH = 0, S = 1, dpr = 1, vx0 = 0, hasSize = false
+
+    function rebuildCaches() {
+      if (!ready || !hasSize) return
+      const scale = S * dpr
+
+      // Pre-render static wooden beam + shadow once per size
+      const b = imgMap.beam
+      const sh = BEAM.h / b.height
+      const capW = BEAM.capSrc
+      const srcBodyW = b.width - BEAM.capSrc - BEAM.bodySrc0
+      const capDW = capW * sh
+      const capX = BEAM.right - capDW
+
+      const bc = beamCache || document.createElement('canvas')
+      bc.width = cv.width
+      bc.height = Math.min(cv.height, Math.max(1, Math.ceil((BEAM.top + BEAM.h + 150) * scale)))
+      const bctx = bc.getContext('2d')
+      if (bctx) {
+        bctx.setTransform(scale, 0, 0, scale, -vx0 * scale, 0)
+        bctx.imageSmoothingEnabled = true
+        bctx.imageSmoothingQuality = 'high'
+        bctx.shadowColor = 'rgba(0,0,0,.55)'
+        bctx.shadowBlur = 46 * scale
+        bctx.shadowOffsetX = 14 * scale
+        bctx.shadowOffsetY = 34 * scale
+        bctx.drawImage(b, BEAM.bodySrc0, 0, srcBodyW, b.height, BEAM.left, BEAM.top, capX - BEAM.left + 1, BEAM.h)
+        bctx.drawImage(b, b.width - capW, 0, capW, b.height, capX, BEAM.top, capDW, BEAM.h)
+        beamCache = bc
+      }
+
+      // Pre-render bell body + shadow once per size
+      const blc = bellCache || document.createElement('canvas')
+      blc.width = Math.max(1, Math.ceil((BELL_W + BELL_PAD_V * 2) * scale))
+      blc.height = Math.max(1, Math.ceil((BELL_H + BELL_PAD_V * 2) * scale))
+      const blctx = blc.getContext('2d')
+      if (blctx) {
+        blctx.setTransform(scale, 0, 0, scale, BELL_PAD_V * scale, BELL_PAD_V * scale)
+        blctx.imageSmoothingEnabled = true
+        blctx.imageSmoothingQuality = 'high'
+        blctx.shadowColor = 'rgba(0,0,0,.4)'
+        blctx.shadowBlur = 36 * scale
+        blctx.shadowOffsetX = 26 * scale
+        blctx.shadowOffsetY = 22 * scale
+        blctx.drawImage(imgMap.bell, 0, 0, BELL_W, BELL_H)
+        bellCache = blc
+      }
+    }
 
     function resize() {
+      const w = stage.clientWidth
+      const h = stage.clientHeight
+      if (w === 0 || h === 0) {
+        hasSize = false
+        CW = 0
+        CH = 0
+        return
+      }
+      hasSize = true
       const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024
       dpr = isDesktop ? Math.min(1.5, window.devicePixelRatio || 1) : 1
-      CW = Math.max(1, stage.clientWidth)
-      CH = Math.max(1, stage.clientHeight)
+      CW = w
+      CH = h
       cv.width = Math.round(CW * dpr)
       cv.height = Math.round(CH * dpr)
 
@@ -196,27 +251,26 @@ export default function HangingBell() {
         const viewW = CW / S
         vx0 = Math.max(0, Math.min(PX - viewW / 2, VW - viewW))
       }
+      rebuildCaches()
     }
-    resize()
-    const ro = new ResizeObserver(resize)
-    ro.observe(stage)
 
     /* ---- drawing ---- */
     function drawBeam() {
+      if (beamCache) {
+        ctx.save()
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        ctx.drawImage(beamCache, 0, 0)
+        ctx.restore()
+        return
+      }
       const b = imgMap.beam
       const sh = BEAM.h / b.height
       const capW = BEAM.capSrc
       const srcBodyW = b.width - BEAM.capSrc - BEAM.bodySrc0
       const capDW = capW * sh
       const capX = BEAM.right - capDW
-      ctx.save()
-      ctx.shadowColor = 'rgba(0,0,0,.55)'
-      ctx.shadowBlur = 46 * S * dpr
-      ctx.shadowOffsetX = 14 * S * dpr
-      ctx.shadowOffsetY = 34 * S * dpr
       ctx.drawImage(b, BEAM.bodySrc0, 0, srcBodyW, b.height, BEAM.left, BEAM.top, capX - BEAM.left + 1, BEAM.h)
       ctx.drawImage(b, b.width - capW, 0, capW, b.height, capX, BEAM.top, capDW, BEAM.h)
-      ctx.restore()
     }
 
     function drawChain() {
@@ -228,7 +282,7 @@ export default function HangingBell() {
       ca.push(CHAIN_LEN)
       ct.push(Math.atan2(x[B] - x[E], y[B] - y[E]))
       let wx = PX, wy = PY, seg = 0
-      const h = 2
+      const h = 6
       const cw = imgMap.chain.width * SC
       for (let a = 0; a < CHAIN_LEN; a += h) {
         const am = a + h / 2
@@ -251,11 +305,17 @@ export default function HangingBell() {
       ctx.save()
       ctx.translate(ex, ey)
       ctx.rotate(-thB)
-      ctx.shadowColor = 'rgba(0,0,0,.4)'
-      ctx.shadowBlur = 36 * S * dpr
-      ctx.shadowOffsetX = 26 * S * dpr
-      ctx.shadowOffsetY = 22 * S * dpr
-      ctx.drawImage(imgMap.bell, -HOLE.x, -HOLE.y, BELL_W, BELL_H)
+      if (bellCache) {
+        ctx.drawImage(
+          bellCache,
+          -HOLE.x - BELL_PAD_V,
+          -HOLE.y - BELL_PAD_V,
+          BELL_W + BELL_PAD_V * 2,
+          BELL_H + BELL_PAD_V * 2
+        )
+      } else {
+        ctx.drawImage(imgMap.bell, -HOLE.x, -HOLE.y, BELL_W, BELL_H)
+      }
       ctx.restore()
 
       const L = Math.sqrt((x[B] - ex) ** 2 + (y[B] - ey) ** 2)
@@ -280,11 +340,12 @@ export default function HangingBell() {
     }
 
     function render() {
+      if (!hasSize) return
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, CW, CH)
       ctx.setTransform(dpr * S, 0, 0, dpr * S, -vx0 * S * dpr, 0)
       ctx.imageSmoothingEnabled = true
-      ctx.imageSmoothingQuality = 'high'
+      ctx.imageSmoothingQuality = 'medium'
       drawChain()
       drawBell()
       drawBeam()
@@ -292,6 +353,7 @@ export default function HangingBell() {
 
     /* ---- tap-to-kick ---- */
     const handlePointer = (e: PointerEvent) => {
+      if (!hasSize) return
       const r = cv.getBoundingClientRect()
       const px = (e.clientX - r.left) / S + vx0
       const py = (e.clientY - r.top) / S
@@ -301,38 +363,103 @@ export default function HangingBell() {
     }
     cv.addEventListener('pointerdown', handlePointer)
 
-    /* ---- loop with IntersectionObserver pause ---- */
+    /* ---- loop with IntersectionObserver + sticky panel occlusion pause ---- */
     let running = true
-    let isVisible = true
+    let isIntersecting = false
+    let isCovered = false
+    let isLoopRunning = false
     let last = 0, acc = 0, animId = 0
 
-    const io = new IntersectionObserver(
-      ([entry]) => {
-        isVisible = entry.isIntersecting
-      },
-      { threshold: 0.02 }
-    )
-    io.observe(stage)
+    const panelEl = stage.closest('.panel') as HTMLElement | null
+    const nextPanel =
+      panelEl && panelEl.nextElementSibling?.classList.contains('panel')
+        ? (panelEl.nextElementSibling as HTMLElement)
+        : null
 
     function frame(ts: number) {
-      if (!running) return
+      if (!running || !isLoopRunning) return
       const dt = Math.min(0.05, (ts - last) / 1000 || 0.016)
       last = ts
-      if (ready && isVisible) {
+      if (ready && hasSize) {
         acc += dt
         while (acc >= DT) { step(); acc -= DT }
         render()
       }
       animId = requestAnimationFrame(frame)
     }
-    animId = requestAnimationFrame(frame)
+
+    function syncLoop() {
+      const shouldRun = running && ready && hasSize && isIntersecting && !isCovered
+      if (shouldRun && !isLoopRunning) {
+        isLoopRunning = true
+        last = performance.now()
+        animId = requestAnimationFrame(frame)
+      } else if (!shouldRun && isLoopRunning) {
+        isLoopRunning = false
+        cancelAnimationFrame(animId)
+        animId = 0
+      }
+    }
+
+    function checkCoverage() {
+      if (!nextPanel || window.innerWidth < 1024) {
+        isCovered = false
+      } else {
+        isCovered = nextPanel.getBoundingClientRect().top <= 1
+      }
+      syncLoop()
+    }
+
+    Object.keys(srcs).forEach((name) => {
+      const im = new Image()
+      im.onload = () => {
+        if (--left === 0) {
+          ready = true
+          rebuildCaches()
+          if (hasSize && isIntersecting && !isCovered) render()
+          syncLoop()
+        }
+      }
+      im.src = srcs[name]
+      imgMap[name] = im
+    })
+
+    resize()
+    const ro = new ResizeObserver(() => {
+      resize()
+      checkCoverage()
+    })
+    ro.observe(stage)
+
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        isIntersecting = entry.isIntersecting
+        if (isIntersecting) {
+          checkCoverage()
+        } else {
+          syncLoop()
+        }
+      },
+      { threshold: 0.02 }
+    )
+    io.observe(stage)
+
+    const onScroll = () => {
+      if (!isIntersecting) return
+      checkCoverage()
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
 
     return () => {
       running = false
+      isLoopRunning = false
       cancelAnimationFrame(animId)
+      window.removeEventListener('scroll', onScroll)
       cv.removeEventListener('pointerdown', handlePointer)
       io.disconnect()
       ro.disconnect()
+      beamCache = null
+      bellCache = null
     }
   }, [])
 

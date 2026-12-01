@@ -73,9 +73,10 @@ export default function About() {
     }
 
     const resize = () => {
-      const dpr = Math.min(devicePixelRatio || 1, 2)
+      const dpr = Math.min(devicePixelRatio || 1, 1.5)
       w = cv.clientWidth
       h = cv.clientHeight
+      if (w === 0 || h === 0) return
       cv.width = w * dpr
       cv.height = h * dpr
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -89,19 +90,21 @@ export default function About() {
       }))
     }
 
-    let isVisible = true
-    const io = new IntersectionObserver(
-      ([entry]) => {
-        isVisible = entry.isIntersecting
-      },
-      { threshold: 0.05 }
-    )
-    if (sectionRef.current) io.observe(sectionRef.current)
-    else io.observe(cv)
+    const target = sectionRef.current || cv
+    const nextPanel =
+      sectionRef.current?.classList.contains('panel') &&
+      sectionRef.current.nextElementSibling?.classList.contains('panel')
+        ? (sectionRef.current.nextElementSibling as HTMLElement)
+        : null
+
+    let isIntersecting = false
+    let isCovered = false
+    let isLoopRunning = false
 
     const frame = (t: number) => {
+      if (!isLoopRunning) return
       animId = requestAnimationFrame(frame)
-      if (!isVisible) return
+      if (w === 0 || h === 0) return
       ctx.clearRect(0, 0, w, h)
       for (const p of ps) {
         const a = noise(p.x * 3.2, p.y * 3.2 + t * 6e-5) * 12.566
@@ -118,13 +121,57 @@ export default function About() {
       }
     }
 
+    const syncLoop = () => {
+      const shouldRun = isIntersecting && !isCovered && w > 0 && h > 0
+      if (shouldRun && !isLoopRunning) {
+        isLoopRunning = true
+        animId = requestAnimationFrame(frame)
+      } else if (!shouldRun && isLoopRunning) {
+        isLoopRunning = false
+        cancelAnimationFrame(animId)
+        animId = 0
+      }
+    }
+
+    const checkCoverage = () => {
+      if (!nextPanel || window.innerWidth < 1024) {
+        isCovered = false
+      } else {
+        isCovered = nextPanel.getBoundingClientRect().top <= 1
+      }
+      syncLoop()
+    }
+
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        isIntersecting = entry.isIntersecting
+        if (isIntersecting) {
+          checkCoverage()
+        } else {
+          syncLoop()
+        }
+      },
+      { threshold: 0.05 }
+    )
+    io.observe(target)
+
+    const onScroll = () => {
+      if (!isIntersecting) return
+      checkCoverage()
+    }
+
     resize()
-    const ro = new ResizeObserver(resize)
+    const ro = new ResizeObserver(() => {
+      resize()
+      checkCoverage()
+    })
     ro.observe(cv)
-    animId = requestAnimationFrame(frame)
+    window.addEventListener('scroll', onScroll, { passive: true })
 
     return () => {
+      isLoopRunning = false
       cancelAnimationFrame(animId)
+      window.removeEventListener('scroll', onScroll)
       io.disconnect()
       ro.disconnect()
     }

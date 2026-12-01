@@ -242,7 +242,7 @@ const SLUG_VISUAL_META: Record<string, EventVisualMeta> = {
     description: 'Official opening night of BEL Season 2 with championship exhibition bouts.',
     eyebrow: 'SEASON 2 LAUNCH PASS',
     ticketTitle: 'S2 GRAND LAUNCH',
-    subtitle: 'Opening Night of Boxing Entertainment League Season 2',
+    subtitle: '',
     perfLabel: 'EVENT HIGHLIGHTS',
     performers: ['SEASON 2 PRO BOUTS', 'LIVE OPENING SHOW', 'DJ & LIVE MUSIC'],
     footer: 'OFFICIAL BEL SEASON 2 GRAND LAUNCH PASS · YMCA CHENNAI',
@@ -255,7 +255,7 @@ const SLUG_VISUAL_META: Record<string, EventVisualMeta> = {
     description: 'Season 2 pro fighter training clinics, sparring showcases & conditioning drills.',
     eyebrow: 'SEASON 2 CLINIC PASS',
     ticketTitle: 'S2 TRAINING CAMP',
-    subtitle: 'Season 2 fighter camp, pad work drills & strength showcases',
+    subtitle: '',
     dateOverride: '07–21 AUG 2027',
     perfLabel: 'TRAINING SESSIONS',
     performers: ['PRO HEAD COACHES', 'SPARRING SHOWCASES', 'PAD WORK & CLINICS'],
@@ -270,7 +270,7 @@ const SLUG_VISUAL_META: Record<string, EventVisualMeta> = {
     badge: '6 CITIES',
     eyebrow: 'SEASON 2 FRANCHISE SELECTION TRIALS',
     ticketTitle: 'S2 SELECTION TOUR',
-    subtitle: 'Season 2 regional elimination bouts across 6 Tamil Nadu cities',
+    subtitle: '',
     dateLabel: 'DATES',
     dateOverride: '28 AUG - 27 NOV 2027',
     perfLabel: 'FRANCHISES & SCOUTS',
@@ -285,7 +285,7 @@ const SLUG_VISUAL_META: Record<string, EventVisualMeta> = {
     description: 'Season 2 championship title night at Jawaharlal Nehru Indoor Stadium.',
     eyebrow: 'SEASON 2 CHAMPIONSHIP PASS',
     ticketTitle: 'S2 GRAND FINALE',
-    subtitle: 'The crowning of the Season 2 Champion City Franchise',
+    subtitle: '',
     perfLabel: 'CHAMPIONSHIP SHOW',
     performers: ['CHAMPIONSHIP FINALS', 'LIVE MUSIC & DJ', 'DANCE SHOW & TROPHY CEREMONY'],
     footer: 'JAWAHARLAL NEHRU INDOOR STADIUM · SEASON 2 CHAMPIONSHIP PASS',
@@ -299,7 +299,7 @@ const SLUG_VISUAL_META: Record<string, EventVisualMeta> = {
     description: 'Celebrate Season 2 champions with unlimited food, drinks, and live entertainment.',
     eyebrow: 'SEASON 2 GALA PASS',
     ticketTitle: 'SUCCESS PARTY',
-    subtitle: 'Season 2 victory celebration with live music, fighters & unlimited hospitality',
+    subtitle: '',
     perfLabel: 'GALA HIGHLIGHTS',
     performers: ['CHAMPION CELEBRATION', 'DJ & LIVE MUSIC', 'UNLIMITED FOOD & DRINKS'],
     footer: 'ALL-INCLUSIVE PASS · UNLIMITED FOOD & DRINKS INCLUDED WITH TICKET',
@@ -784,15 +784,17 @@ export function BelTicket({
           </div>
 
           {/* Subtitle */}
-          <div
-            style={{
-              marginTop: 14,
-              font: '17px Georgia, serif',
-              color: '#e9e6de',
-            }}
-          >
-            {ticket.subtitle}
-          </div>
+          {ticket.subtitle && (
+            <div
+              style={{
+                marginTop: 14,
+                font: '17px Georgia, serif',
+                color: '#e9e6de',
+              }}
+            >
+              {ticket.subtitle}
+            </div>
+          )}
 
           {/* Meta Grid (Date, Venue - Time Removed) */}
           <div

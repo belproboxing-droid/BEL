@@ -52,17 +52,18 @@ export default function Teams() {
   const sectionRef = useRef<HTMLElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [isRevealed, setIsRevealed] = useState(false)
+  const [isPanelActive, setIsPanelActive] = useState(false)
   const [activeIdx, setActiveIdx] = useState(0)
   const [isPaused, setIsPaused] = useState(false)
 
-  // Marquee auto-flow: shifts team spotlight continuously at an energetic, brisk pace
+  // Marquee auto-flow: shifts team spotlight continuously at an energetic, brisk pace (pauses when panel is offscreen/covered)
   useEffect(() => {
-    if (isPaused) return
+    if (isPaused || !isPanelActive) return
     const timer = setInterval(() => {
       setActiveIdx((prev) => (prev + 1) % franchises.length)
     }, 1600)
     return () => clearInterval(timer)
-  }, [isPaused])
+  }, [isPaused, isPanelActive])
 
   useEffect(() => {
     const section = sectionRef.current
@@ -225,9 +226,10 @@ export default function Teams() {
 
     function resize() {
       const isMobile = window.innerWidth < 1024
-      dpr = isMobile ? 1 : Math.min(2, window.devicePixelRatio || 1)
-      CW = Math.max(1, cv.clientWidth)
-      CH = Math.max(1, cv.clientHeight)
+      dpr = isMobile ? 1 : Math.min(1.5, window.devicePixelRatio || 1)
+      CW = cv.clientWidth
+      CH = cv.clientHeight
+      if (CW === 0 || CH === 0) return
       cv.width = Math.round(CW * dpr)
       cv.height = Math.round(CH * dpr)
 
@@ -241,26 +243,20 @@ export default function Teams() {
     }
 
     resize()
-    const ro = new ResizeObserver(resize)
-    ro.observe(cv)
 
     /* ---- Image loading ---- */
     const img = new Image()
     let ready = false
-    img.onload = () => {
-      ready = true
-    }
-    img.src = bagImgSrc
 
     /* ---- Render loop ---- */
     function render() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, CW, CH)
 
-      if (!ready || (!triggered && !reduce)) return
+      if (!ready || (!triggered && !reduce) || CW === 0 || CH === 0) return
 
       ctx.imageSmoothingEnabled = true
-      ctx.imageSmoothingQuality = 'high'
+      ctx.imageSmoothingQuality = 'medium'
       ctx.save()
       ctx.translate(bagCenterX, 0)
       ctx.scale(S, S)
@@ -291,7 +287,7 @@ export default function Teams() {
       let wx = 0
       let wy = pinY + PIV
       let seg = 0
-      const h = 3
+      const h = 5
 
       // Sliced flexible chain links from real photo
       for (let a = PIV; a < JUNC; a += h) {
@@ -318,17 +314,26 @@ export default function Teams() {
       ctx.restore()
     }
 
-    /* ---- Loop with IntersectionObserver pause ---- */
+    /* ---- Loop with IntersectionObserver + sticky panel occlusion pause ---- */
     resetSimulation()
     let last = 0
     let acc = 0
-    let isIntersecting = true
+    let isIntersecting = false
+    let isCovered = false
+    let isLoopRunning = false
+    let lastActiveState = false
+
+    const nextPanel =
+      section.classList.contains('panel') &&
+      section.nextElementSibling?.classList.contains('panel')
+        ? (section.nextElementSibling as HTMLElement)
+        : null
 
     function frame(ts: number) {
-      if (!running) return
+      if (!running || !isLoopRunning) return
       const dt = Math.min(0.05, (ts - last) / 1000 || 0.016)
       last = ts
-      if (ready && isIntersecting) {
+      if (ready) {
         acc += dt
         while (acc >= DT) {
           step()
@@ -338,9 +343,53 @@ export default function Teams() {
       }
       animId = requestAnimationFrame(frame)
     }
-    animId = requestAnimationFrame(frame)
 
-    /* ---- ScrollTrigger: Synchronized Bag Drop & Content Reveal ---- */
+    function syncActivity() {
+      const active = isIntersecting && !isCovered
+      if (active !== lastActiveState) {
+        lastActiveState = active
+        setIsPanelActive(active)
+      }
+      const shouldRunLoop = running && active && ready && CW > 0 && CH > 0
+      if (shouldRunLoop && !isLoopRunning) {
+        isLoopRunning = true
+        last = performance.now()
+        animId = requestAnimationFrame(frame)
+      } else if (!shouldRunLoop && isLoopRunning) {
+        isLoopRunning = false
+        cancelAnimationFrame(animId)
+        animId = 0
+      }
+    }
+
+    function checkCoverage() {
+      if (!nextPanel || window.innerWidth < 1024) {
+        isCovered = false
+      } else {
+        isCovered = nextPanel.getBoundingClientRect().top <= 1
+      }
+      syncActivity()
+    }
+
+    img.onload = () => {
+      ready = true
+      syncActivity()
+    }
+    img.src = bagImgSrc
+
+    const ro = new ResizeObserver(() => {
+      resize()
+      checkCoverage()
+    })
+    ro.observe(cv)
+
+    const onScroll = () => {
+      if (!isIntersecting) return
+      checkCoverage()
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+
+    /* ---- Synchronized Bag Drop & Content Reveal ---- */
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
@@ -349,6 +398,11 @@ export default function Teams() {
             triggered = true
             setIsRevealed(true)
             resetSimulation()
+          }
+          if (isIntersecting) {
+            checkCoverage()
+          } else {
+            syncActivity()
           }
         })
       },
@@ -359,7 +413,9 @@ export default function Teams() {
 
     return () => {
       running = false
+      isLoopRunning = false
       cancelAnimationFrame(animId)
+      window.removeEventListener('scroll', onScroll)
       observer.disconnect()
       ro.disconnect()
     }
@@ -581,7 +637,10 @@ export default function Teams() {
 
             {/* Continuous Marquee Ticker Ribbon */}
             <div className="mt-3 w-full max-w-[540px] overflow-hidden border-y border-[#8C6B37]/25 py-2 [mask-image:linear-gradient(to_right,transparent,black_15%,black_85%,transparent)] pointer-events-auto">
-              <div className="flex whitespace-nowrap animate-marquee">
+              <div
+                className="flex whitespace-nowrap animate-marquee"
+                style={{ animationPlayState: isPanelActive ? 'running' : 'paused' }}
+              >
                 {[...franchises, ...franchises, ...franchises, ...franchises].map((item, idx) => (
                   <span
                     key={idx}
