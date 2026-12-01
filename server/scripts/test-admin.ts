@@ -6,7 +6,7 @@
  * Run: cd server && npx tsx scripts/test-admin.ts
  */
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { QueryResult, QueryResultRow } from 'pg'
 
 // Provide dummy env vars before importing modules that validate env at boot.
@@ -21,10 +21,12 @@ process.env.RESEND_API_KEY = 're_test_stub_key'
 process.env.EMAIL_FROM = 'BEL Tickets <tickets@belofficial.in>'
 
 const { default: Fastify } = await import('fastify')
+const { parseAllowedOrigins } = await import('../src/env.js')
 const { hashPassword, verifyPassword } = await import('../src/lib/auth.js')
 const { sendTicketEmail } = await import('../src/lib/email.js')
 const { authRoutes } = await import('../src/routes/auth.js')
 const { adminRoutes } = await import('../src/routes/admin.js')
+const { orderRoutes } = await import('../src/routes/orders.js')
 const { recoverRoutes } = await import('../src/routes/recover.js')
 import type { TxClient } from '../src/db.js'
 
@@ -80,6 +82,7 @@ interface OrderRow {
   hold_expires_at: string
   razorpay_order_id: string | null
   razorpay_payment_id: string | null
+  access_token_hash: string | null
   created_at: string
   paid_at: string | null
 }
@@ -606,6 +609,89 @@ class StubDb {
       return this.res<T>(rows as unknown as T[])
     }
 
+    // Orders: reserve capacity atomically
+    if (sql.startsWith('update ticket_types set held = held + $2')) {
+      const tierId = String(params[0])
+      const qty = Number(params[1])
+      const tt = this.ticketTypes.get(tierId)
+      if (!tt || !tt.active) return this.res<T>([], 0)
+      const ev = this.events.get(tt.event_id)
+      if (!ev || ev.status !== 'on_sale') return this.res<T>([], 0)
+      if (tt.capacity - tt.sold - tt.held < qty) return this.res<T>([], 0)
+      tt.held += qty
+      return this.res<T>([{ price_paise: tt.price_paise } as unknown as T], 1)
+    }
+
+    // Orders: create held order with access_token_hash
+    if (sql.startsWith('insert into orders (buyer_name, buyer_email, buyer_phone, amount_paise, status, hold_expires_at, access_token_hash)')) {
+      const id = randomUUID()
+      const holdMinutes = Number(params[4])
+      const holdExpiresAt = new Date(Date.now() + holdMinutes * 60 * 1000).toISOString()
+      const row: OrderRow = {
+        id,
+        buyer_name: String(params[0]),
+        buyer_email: String(params[1]),
+        buyer_phone: String(params[2]),
+        amount_paise: Number(params[3]),
+        status: 'held',
+        hold_expires_at: holdExpiresAt,
+        razorpay_order_id: null,
+        razorpay_payment_id: null,
+        access_token_hash: params[5] == null ? null : String(params[5]),
+        created_at: new Date().toISOString(),
+        paid_at: null,
+      }
+      this.orders.set(id, row)
+      return this.res<T>([{ id: row.id, hold_expires_at: row.hold_expires_at } as unknown as T], 1)
+    }
+
+    // Orders: insert order_items
+    if (sql.startsWith('insert into order_items')) {
+      return this.res<T>([], 1)
+    }
+
+    // Orders: attach razorpay_order_id
+    if (sql.startsWith('update orders set razorpay_order_id = $2 where id = $1')) {
+      const ord = this.orders.get(String(params[0]))
+      if (!ord) return this.res<T>([], 0)
+      ord.razorpay_order_id = String(params[1])
+      return this.res<T>([], 1)
+    }
+
+    // Orders: public GET /orders/:id lookup (with access_token_hash)
+    if (
+      sql.startsWith(
+        'select id, status, amount_paise, hold_expires_at, buyer_name, buyer_email, access_token_hash from orders where id = $1',
+      )
+    ) {
+      const ord = this.orders.get(String(params[0]))
+      return this.res<T>(
+        ord
+          ? ([
+              {
+                id: ord.id,
+                status: ord.status,
+                amount_paise: ord.amount_paise,
+                hold_expires_at: ord.hold_expires_at,
+                buyer_name: ord.buyer_name,
+                buyer_email: ord.buyer_email,
+                access_token_hash: ord.access_token_hash,
+              },
+            ] as unknown as T[])
+          : [],
+      )
+    }
+
+    // Orders: fetch tickets for GET /orders/:id
+    if (sql.startsWith('select code, ticket_type_id, status from tickets where order_id = $1')) {
+      const orderId = String(params[0])
+      const rows = this.tickets
+        .filter((t) => t.order_id === orderId)
+        .sort((a, b) => a.created_at.localeCompare(b.created_at))
+        .map((t) => ({ code: t.code, ticket_type_id: t.ticket_type_id, status: t.status }))
+      return this.res<T>(rows as unknown as T[])
+    }
+
     throw new Error(`Unhandled SQL in test-admin stub: ${text}`)
   }
 
@@ -681,6 +767,7 @@ db.orders.set(paidOrderWithTicketId, {
   hold_expires_at: new Date().toISOString(),
   razorpay_order_id: 'order_paid_1',
   razorpay_payment_id: 'pay_paid_1',
+  access_token_hash: null,
   created_at: new Date().toISOString(),
   paid_at: new Date().toISOString(),
 })
@@ -708,6 +795,7 @@ db.orders.set(refundPendingOrderId, {
   hold_expires_at: new Date().toISOString(),
   razorpay_order_id: 'order_rp_1',
   razorpay_payment_id: 'pay_rp_1',
+  access_token_hash: null,
   created_at: new Date().toISOString(),
   paid_at: null,
 })
@@ -750,6 +838,13 @@ await app.register(adminRoutes, {
       emailFrom: 'BEL Tickets <tickets@belofficial.in>',
       publicAppUrl: 'https://www.belofficial.in',
     }),
+})
+await app.register(orderRoutes, {
+  prefix: '/api',
+  db: dbQuery,
+  runInTransaction: db.runInTransaction,
+  createRazorpayOrder: async (input) => ({ id: `order_rzp_${input.receipt.slice(0, 8)}` }),
+  publicAppUrl: 'https://www.belofficial.in',
 })
 await app.register(recoverRoutes, {
   prefix: '/api',
@@ -1277,5 +1372,140 @@ let admin2Id = ''
   assert.equal((renameDup.json() as { error: string }).error, 'USERNAME_TAKEN')
 }
 
+// --- Test 14: GET /api/orders/:id requires valid x-order-access-token (IDOR protection) ---
+{
+  const createRes = await app.inject({
+    method: 'POST',
+    url: '/api/orders',
+    payload: {
+      name: 'Priya Nair',
+      email: 'priya@example.com',
+      phone: '9876512345',
+      items: [{ ticketTypeId: existingTierId, qty: 1 }],
+    },
+  })
+  assert.equal(createRes.statusCode, 201, `expected 201, got ${createRes.statusCode}: ${createRes.body}`)
+  assert.equal(createRes.headers['cache-control'], 'no-store')
+  const created = createRes.json() as {
+    orderId: string
+    orderAccessToken: string
+    razorpayOrderId: string
+    amountPaise: number
+  }
+  assert.match(created.orderAccessToken, /^[0-9a-f]{64}$/, 'expected 32-byte hex access token')
+
+  const storedOrder = db.orders.get(created.orderId)
+  assert.ok(storedOrder, 'expected order row to be stored')
+  const expectedHash = createHash('sha256').update(created.orderAccessToken).digest('hex')
+  assert.equal(storedOrder.access_token_hash, expectedHash, 'only SHA-256 hash should be stored')
+  assert.notEqual(storedOrder.access_token_hash, created.orderAccessToken, 'raw token must never be stored')
+  assert.equal(createRes.body.includes(expectedHash), false, 'token hash must not appear in POST response')
+  assert.equal(createRes.body.includes('access_token_hash'), false)
+
+  // Simulate webhook confirming payment and issuing a ticket for this order
+  storedOrder.status = 'paid'
+  db.tickets.push({
+    id: randomUUID(),
+    order_id: created.orderId,
+    ticket_type_id: existingTierId,
+    code: 'BELSEC998877',
+    holder_name: 'Priya Nair',
+    status: 'valid',
+    used_at: null,
+    scanned_by: null,
+    created_at: new Date().toISOString(),
+  })
+
+  // 1) No token header -> 404 ORDER_NOT_FOUND (no PII, no tickets, no hash)
+  const noTokenRes = await app.inject({
+    method: 'GET',
+    url: `/api/orders/${created.orderId}`,
+  })
+  assert.equal(noTokenRes.statusCode, 404)
+  assert.deepEqual(noTokenRes.json(), { error: 'ORDER_NOT_FOUND' })
+  assert.equal(noTokenRes.body.includes('priya@example.com'), false)
+  assert.equal(noTokenRes.body.includes('Priya Nair'), false)
+  assert.equal(noTokenRes.body.includes('BELSEC998877'), false)
+  assert.equal(noTokenRes.body.includes(expectedHash), false)
+
+  // 2) Wrong token header -> 404 ORDER_NOT_FOUND (no PII, no tickets, no hash)
+  const wrongTokenRes = await app.inject({
+    method: 'GET',
+    url: `/api/orders/${created.orderId}`,
+    headers: { 'x-order-access-token': '0'.repeat(64) },
+  })
+  assert.equal(wrongTokenRes.statusCode, 404)
+  assert.deepEqual(wrongTokenRes.json(), { error: 'ORDER_NOT_FOUND' })
+  assert.equal(wrongTokenRes.body.includes('priya@example.com'), false)
+  assert.equal(wrongTokenRes.body.includes('Priya Nair'), false)
+  assert.equal(wrongTokenRes.body.includes('BELSEC998877'), false)
+  assert.equal(wrongTokenRes.body.includes(expectedHash), false)
+
+  // 3) Legacy order with null access_token_hash -> 404 ORDER_NOT_FOUND even with a header
+  const legacyRes = await app.inject({
+    method: 'GET',
+    url: `/api/orders/${paidOrderWithTicketId}`,
+    headers: { 'x-order-access-token': created.orderAccessToken },
+  })
+  assert.equal(legacyRes.statusCode, 404)
+  assert.deepEqual(legacyRes.json(), { error: 'ORDER_NOT_FOUND' })
+
+  // 4) Nonexistent order UUID -> identical 404 ORDER_NOT_FOUND (does not leak existence)
+  const missingOrderRes = await app.inject({
+    method: 'GET',
+    url: `/api/orders/${randomUUID()}`,
+    headers: { 'x-order-access-token': created.orderAccessToken },
+  })
+  assert.equal(missingOrderRes.statusCode, 404)
+  assert.deepEqual(missingOrderRes.json(), { error: 'ORDER_NOT_FOUND' })
+
+  // 5) Correct token header -> 200 with buyer + tickets, and token hash NEVER appears in response
+  const okRes = await app.inject({
+    method: 'GET',
+    url: `/api/orders/${created.orderId}`,
+    headers: { 'x-order-access-token': created.orderAccessToken },
+  })
+  assert.equal(okRes.statusCode, 200, `expected 200, got ${okRes.statusCode}: ${okRes.body}`)
+  assert.equal(okRes.headers['cache-control'], 'no-store')
+  const okBody = okRes.json() as {
+    id: string
+    status: string
+    amountPaise: number
+    holdExpiresAt: string
+    buyer: { name: string; email: string }
+    tickets: { code: string; ticketTypeId: string; status: string; ticketUrl: string }[]
+  }
+  assert.equal(okBody.id, created.orderId)
+  assert.equal(okBody.status, 'paid')
+  assert.deepEqual(okBody.buyer, { name: 'Priya Nair', email: 'priya@example.com' })
+  assert.equal(okBody.tickets.length, 1)
+  assert.equal(okBody.tickets[0]?.code, 'BELSEC998877')
+  assert.equal(okBody.tickets[0]?.ticketUrl, 'https://www.belofficial.in/t/BELSEC998877')
+  assert.equal(okRes.body.includes(expectedHash), false, 'token hash must never appear in GET response')
+  assert.equal(okRes.body.includes('access_token_hash'), false)
+  assert.equal(okRes.body.includes('accessTokenHash'), false)
+}
+
+// --- Test 15: CORS production hygiene (no localhost when NODE_ENV=production) ---
+{
+  const prodDefault = parseAllowedOrigins(undefined, 'production')
+  assert.deepEqual(prodDefault, ['https://www.belofficial.in', 'https://belofficial.in'])
+
+  const prodStripped = parseAllowedOrigins(
+    'https://www.belofficial.in,http://localhost:5173,http://127.0.0.1:5173,https://belofficial.in',
+    'production',
+  )
+  assert.deepEqual(prodStripped, ['https://www.belofficial.in', 'https://belofficial.in'])
+
+  const prodOnlyLocal = parseAllowedOrigins('http://localhost:5173', 'production')
+  assert.deepEqual(prodOnlyLocal, [])
+
+  const devDefault = parseAllowedOrigins(undefined, 'development')
+  assert.equal(devDefault.includes('http://localhost:5173'), true)
+
+  const devExplicit = parseAllowedOrigins('https://www.belofficial.in,http://localhost:5173', 'development')
+  assert.deepEqual(devExplicit, ['https://www.belofficial.in', 'http://localhost:5173'])
+}
+
 await app.close()
-console.log('ALL ADMIN, EMAIL, RECOVERY & STAFF TESTS PASSED (13/13)')
+console.log('ALL ADMIN, EMAIL, RECOVERY, STAFF & SECURITY TESTS PASSED (15/15)')

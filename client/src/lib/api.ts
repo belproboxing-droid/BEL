@@ -32,6 +32,7 @@ export interface CreateOrderInput {
 
 export interface CreateOrderResult {
   orderId: string
+  orderAccessToken: string
   razorpayOrderId: string
   razorpayKeyId: string
   amountPaise: number
@@ -356,7 +357,10 @@ export const api = {
   createOrder: (input: CreateOrderInput) =>
     request<CreateOrderResult>('/orders', { method: 'POST', body: JSON.stringify(input) }),
 
-  getOrder: (id: string) => request<OrderStatus>(`/orders/${encodeURIComponent(id)}`),
+  getOrder: (id: string, token: string) =>
+    request<OrderStatus>(`/orders/${encodeURIComponent(id)}`, {
+      headers: { 'x-order-access-token': token },
+    }),
 
   getTicket: (code: string) => request<TicketView>(`/t/${encodeURIComponent(code)}`),
 
@@ -473,7 +477,7 @@ export { ApiError }
  * Razorpay Checkout loader — no npm package needed.
  * Usage:
  *   const order = await api.createOrder({...})
- *   await openRazorpay(order, () => startPolling(order.orderId))
+ *   await openRazorpay(order, () => startPolling(order.orderId, order.orderAccessToken))
  */
 export function openRazorpay(
   order: CreateOrderResult,

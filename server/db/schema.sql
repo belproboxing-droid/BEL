@@ -57,9 +57,13 @@ create table if not exists orders (
   hold_expires_at     timestamptz not null,
   razorpay_order_id   text unique,
   razorpay_payment_id text,
+  access_token_hash   text,
   created_at          timestamptz not null default now(),
   paid_at             timestamptz
 );
+
+-- Idempotent migration for databases created before `access_token_hash` existed.
+alter table orders add column if not exists access_token_hash text;
 
 create index if not exists orders_status_expiry_idx on orders (status, hold_expires_at);
 create index if not exists orders_email_idx on orders (lower(buyer_email));

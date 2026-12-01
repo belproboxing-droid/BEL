@@ -15,45 +15,87 @@ const nonNegativeInt = (defaultValue: number, max: number) =>
     z.coerce.number().int().min(0).max(max).default(defaultValue),
   )
 
-const EnvSchema = z.object({
-  PORT: positiveInt(3001, 65535),
-  DATABASE_URL: z.string().trim().min(1, 'DATABASE_URL is required'),
-  RAZORPAY_KEY_ID: z.string().trim().min(1, 'RAZORPAY_KEY_ID is required'),
-  RAZORPAY_KEY_SECRET: z.string().trim().min(1, 'RAZORPAY_KEY_SECRET is required'),
-  RAZORPAY_WEBHOOK_SECRET: z.string().trim().min(1, 'RAZORPAY_WEBHOOK_SECRET is required'),
-  ADMIN_TOKEN: z.string().trim().min(1, 'ADMIN_TOKEN is required'),
-  PUBLIC_APP_URL: z.preprocess(
-    emptyToUndefined,
-    z
-      .string()
-      .trim()
-      .url('PUBLIC_APP_URL must be a valid URL')
-      .refine((url) => /^https?:\/\//i.test(url), 'PUBLIC_APP_URL must use http or https')
-      .transform((url) => url.replace(/\/+$/, ''))
-      .default('https://www.belofficial.in'),
-  ),
-  ALLOWED_ORIGINS: z.preprocess(
-    emptyToUndefined,
-    z
-      .string()
-      .default('https://www.belofficial.in,https://belofficial.in')
-      .transform((raw) =>
-        raw
-          .split(',')
-          .map((origin) => origin.trim().replace(/\/+$/, ''))
-          .filter(Boolean),
-      )
-      .refine((origins) => origins.length > 0, 'ALLOWED_ORIGINS must contain at least one origin'),
-  ),
-  HOLD_MINUTES: positiveInt(10, 120),
-  PG_POOL_MAX: positiveInt(10, 100),
-  TRUST_PROXY_HOPS: nonNegativeInt(1, 10),
-  RESEND_API_KEY: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
-  EMAIL_FROM: z.preprocess(
-    emptyToUndefined,
-    z.string().trim().min(3).default('BEL Tickets <tickets@belofficial.in>'),
-  ),
-})
+const PROD_DEFAULT_ORIGINS = 'https://www.belofficial.in,https://belofficial.in'
+const DEV_DEFAULT_ORIGINS = `${PROD_DEFAULT_ORIGINS},http://localhost:5173`
+
+export function isLocalhostOrigin(origin: string): boolean {
+  try {
+    const host = new URL(origin).hostname.toLowerCase()
+    return (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host === '[::1]' ||
+      host === '0.0.0.0' ||
+      host.endsWith('.localhost')
+    )
+  } catch {
+    return /\blocalhost\b|127\.0\.0\.1|\[::1\]/i.test(origin)
+  }
+}
+
+export function parseAllowedOrigins(raw: string | undefined, nodeEnv: string | undefined): string[] {
+  const isProd = nodeEnv === 'production'
+  const effectiveRaw =
+    raw && raw.trim() !== '' ? raw : isProd ? PROD_DEFAULT_ORIGINS : DEV_DEFAULT_ORIGINS
+
+  const origins = effectiveRaw
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean)
+
+  if (!isProd) return origins
+
+  return origins.filter((origin) => !isLocalhostOrigin(origin))
+}
+
+const EnvSchema = z
+  .object({
+    NODE_ENV: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+    PORT: positiveInt(3001, 65535),
+    DATABASE_URL: z.string().trim().min(1, 'DATABASE_URL is required'),
+    RAZORPAY_KEY_ID: z.string().trim().min(1, 'RAZORPAY_KEY_ID is required'),
+    RAZORPAY_KEY_SECRET: z.string().trim().min(1, 'RAZORPAY_KEY_SECRET is required'),
+    RAZORPAY_WEBHOOK_SECRET: z.string().trim().min(1, 'RAZORPAY_WEBHOOK_SECRET is required'),
+    ADMIN_TOKEN: z.string().trim().min(1, 'ADMIN_TOKEN is required'),
+    PUBLIC_APP_URL: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .trim()
+        .url('PUBLIC_APP_URL must be a valid URL')
+        .refine((url) => /^https?:\/\//i.test(url), 'PUBLIC_APP_URL must use http or https')
+        .transform((url) => url.replace(/\/+$/, ''))
+        .default('https://www.belofficial.in'),
+    ),
+    ALLOWED_ORIGINS: z.preprocess(emptyToUndefined, z.string().optional()),
+    HOLD_MINUTES: positiveInt(10, 120),
+    PG_POOL_MAX: positiveInt(10, 100),
+    TRUST_PROXY_HOPS: nonNegativeInt(1, 10),
+    RESEND_API_KEY: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
+    EMAIL_FROM: z.preprocess(
+      emptyToUndefined,
+      z.string().trim().min(3).default('BEL Tickets <tickets@belofficial.in>'),
+    ),
+  })
+  .transform((data, ctx) => {
+    const origins = parseAllowedOrigins(data.ALLOWED_ORIGINS, data.NODE_ENV)
+    if (origins.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['ALLOWED_ORIGINS'],
+        message:
+          data.NODE_ENV === 'production'
+            ? 'ALLOWED_ORIGINS must contain at least one non-localhost origin in production'
+            : 'ALLOWED_ORIGINS must contain at least one origin',
+      })
+      return z.NEVER
+    }
+    return {
+      ...data,
+      ALLOWED_ORIGINS: origins,
+    }
+  })
 
 const parsed = EnvSchema.safeParse(process.env)
 if (!parsed.success) {

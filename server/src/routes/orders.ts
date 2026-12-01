@@ -1,7 +1,9 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
 import { pool, withTransaction } from '../db.js'
 import { env } from '../env.js'
+import type { DbQuery } from '../lib/auth.js'
 import { razorpay } from '../lib/razorpay.js'
 
 const OrderBody = z.object({
@@ -27,7 +29,44 @@ class SoldOutError extends Error {
   }
 }
 
-export const orderRoutes: FastifyPluginAsync = async (app) => {
+export interface OrderRouteDeps {
+  db?: DbQuery
+  runInTransaction?: typeof withTransaction
+  createRazorpayOrder?: (input: {
+    amount: number
+    currency: string
+    receipt: string
+    notes: Record<string, string>
+  }) => Promise<{ id: string }>
+  publicAppUrl?: string
+}
+
+function generateOrderAccessToken(): string {
+  return randomBytes(32).toString('hex')
+}
+
+function hashOrderAccessToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex')
+}
+
+function verifyOrderAccessToken(rawToken: string, storedHash: string | null): boolean {
+  if (!rawToken || !storedHash) return false
+  if (storedHash.length !== 64 || !/^[0-9a-f]{64}$/i.test(storedHash)) return false
+  const actual = createHash('sha256').update(rawToken).digest()
+  const expected = Buffer.from(storedHash, 'hex')
+  if (actual.length !== expected.length) return false
+  return timingSafeEqual(actual, expected)
+}
+
+export const orderRoutes: FastifyPluginAsync<OrderRouteDeps> = async (app, opts) => {
+  const db = opts.db ?? pool
+  const runInTransaction = opts.runInTransaction ?? withTransaction
+  const createRazorpayOrder =
+    opts.createRazorpayOrder ??
+    ((input: { amount: number; currency: string; receipt: string; notes: Record<string, string> }) =>
+      razorpay.orders.create(input))
+  const publicAppUrl = opts.publicAppUrl ?? env.publicAppUrl
+
   /**
    * Creates the hold AND the Razorpay order in one round trip.
    *
@@ -68,10 +107,13 @@ export const orderRoutes: FastifyPluginAsync = async (app) => {
         })
       }
 
+      const orderAccessToken = generateOrderAccessToken()
+      const accessTokenHash = hashOrderAccessToken(orderAccessToken)
+
       let created: { orderId: string; amountPaise: number; expiresAt: string } | null = null
 
       try {
-        created = await withTransaction(async (client) => {
+        created = await runInTransaction(async (client) => {
           let amountPaise = 0
 
           for (const line of lines) {
@@ -98,10 +140,10 @@ export const orderRoutes: FastifyPluginAsync = async (app) => {
           }
 
           const order = await client.query<{ id: string; hold_expires_at: string }>(
-            `insert into orders (buyer_name, buyer_email, buyer_phone, amount_paise, status, hold_expires_at)
-             values ($1, $2, $3, $4, 'held', now() + ($5 || ' minutes')::interval)
+            `insert into orders (buyer_name, buyer_email, buyer_phone, amount_paise, status, hold_expires_at, access_token_hash)
+             values ($1, $2, $3, $4, 'held', now() + ($5 || ' minutes')::interval, $6)
              returning id, hold_expires_at`,
-            [name, email, phone, amountPaise, String(env.holdMinutes)],
+            [name, email, phone, amountPaise, String(env.holdMinutes), accessTokenHash],
           )
           const orderRow = order.rows[0]!
 
@@ -127,14 +169,14 @@ export const orderRoutes: FastifyPluginAsync = async (app) => {
       // Razorpay is called OUTSIDE the transaction. Never hold a DB lock on a network call.
       let rzpOrder: { id: string }
       try {
-        rzpOrder = await razorpay.orders.create({
+        rzpOrder = await createRazorpayOrder({
           amount: created.amountPaise,
           currency: 'INR',
           receipt: created.orderId,
           notes: { orderId: created.orderId, email },
         })
 
-        await pool.query(`update orders set razorpay_order_id = $2 where id = $1`, [
+        await db.query(`update orders set razorpay_order_id = $2 where id = $1`, [
           created.orderId,
           rzpOrder.id,
         ])
@@ -144,7 +186,7 @@ export const orderRoutes: FastifyPluginAsync = async (app) => {
           'razorpay order creation failed; releasing held capacity',
         )
         try {
-          await withTransaction(async (client) => {
+          await runInTransaction(async (client) => {
             const flipped = await client.query<{ id: string }>(
               `update orders
                   set status = 'failed'
@@ -173,8 +215,10 @@ export const orderRoutes: FastifyPluginAsync = async (app) => {
         return reply.code(502).send({ error: 'PAYMENT_GATEWAY_ERROR' })
       }
 
+      reply.header('cache-control', 'no-store')
       return reply.code(201).send({
         orderId: created.orderId,
+        orderAccessToken,
         razorpayOrderId: rzpOrder.id,
         razorpayKeyId: env.razorpayKeyId,
         amountPaise: created.amountPaise,
@@ -192,20 +236,32 @@ export const orderRoutes: FastifyPluginAsync = async (app) => {
       return reply.code(400).send({ error: 'INVALID_ORDER_ID' })
     }
 
-    const order = await pool.query<{
+    const rawTokenHeader = request.headers['x-order-access-token']
+    const accessToken = typeof rawTokenHeader === 'string' ? rawTokenHeader.trim() : ''
+    if (!accessToken) {
+      return reply.code(404).send({ error: 'ORDER_NOT_FOUND' })
+    }
+
+    const order = await db.query<{
       id: string
       status: string
       amount_paise: number
       hold_expires_at: string
       buyer_name: string
       buyer_email: string
-    }>(`select id, status, amount_paise, hold_expires_at, buyer_name, buyer_email from orders where id = $1`, [
-      parsedId.data,
-    ])
+      access_token_hash: string | null
+    }>(
+      `select id, status, amount_paise, hold_expires_at, buyer_name, buyer_email, access_token_hash
+         from orders
+        where id = $1`,
+      [parsedId.data],
+    )
     const row = order.rows[0]
-    if (!row) return reply.code(404).send({ error: 'ORDER_NOT_FOUND' })
+    if (!row || !verifyOrderAccessToken(accessToken, row.access_token_hash)) {
+      return reply.code(404).send({ error: 'ORDER_NOT_FOUND' })
+    }
 
-    const tickets = await pool.query<{ code: string; ticket_type_id: string; status: string }>(
+    const tickets = await db.query<{ code: string; ticket_type_id: string; status: string }>(
       `select code, ticket_type_id, status from tickets where order_id = $1 order by created_at`,
       [row.id],
     )
@@ -221,7 +277,7 @@ export const orderRoutes: FastifyPluginAsync = async (app) => {
         code: ticket.code,
         ticketTypeId: ticket.ticket_type_id,
         status: ticket.status,
-        ticketUrl: `${env.publicAppUrl}/t/${ticket.code}`,
+        ticketUrl: `${publicAppUrl}/t/${ticket.code}`,
       })),
     }
   })
