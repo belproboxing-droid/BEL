@@ -1,4 +1,6 @@
-const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3001'
+const API_URL =
+  (import.meta.env.VITE_API_URL as string | undefined) ??
+  (import.meta.env.DEV ? 'http://localhost:3001' : '')
 
 export interface TicketType {
   id: string
@@ -43,7 +45,7 @@ export interface CreateOrderResult {
 
 export interface OrderStatus {
   id: string
-  status: 'held' | 'paid' | 'expired' | 'failed' | 'refunded'
+  status: 'held' | 'paid' | 'expired' | 'failed' | 'refund_pending' | 'refunded'
   amountPaise: number
   holdExpiresAt: string
   tickets: { code: string; status: string; ticketUrl: string }[]

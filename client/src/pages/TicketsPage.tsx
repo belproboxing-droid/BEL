@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { api, type EventDto, type TicketType } from '../lib/api'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { ApiError, api, openRazorpay, type EventDto, type TicketType } from '../lib/api'
 import grandLaunchFightBg from '../assets/images/grand-launch-fight.webp'
 import partyBg from '../assets/images/new-year-party.webp'
 import trainingBg from '../assets/images/training-sparring.webp'
@@ -1024,6 +1024,79 @@ const MAIN_GRID_COLS: Record<number, string> = {
   7: 'lg:grid-cols-7',
 }
 
+const CHECKOUT_SESSION_KEY = 'bel.checkout'
+const POLL_INTERVAL_MS = 3000
+const POLL_MAX_ATTEMPTS = 40
+const INDIAN_MOBILE_RE = /^[6-9]\d{9}$/
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+
+type CheckoutPhase = 'form' | 'creating' | 'razorpay' | 'polling' | 'dismissed' | 'expired' | 'refund'
+
+interface StoredCheckout {
+  orderId: string
+  orderAccessToken: string
+}
+
+interface CheckoutFieldErrors {
+  name?: string
+  email?: string
+  phone?: string
+  qty?: string
+}
+
+function saveCheckoutSession(data: StoredCheckout): void {
+  try {
+    sessionStorage.setItem(CHECKOUT_SESSION_KEY, JSON.stringify(data))
+  } catch {
+    // Ignore storage quota/privacy-mode errors; activeOrderRef serves as fallback.
+  }
+}
+
+function readCheckoutSession(): StoredCheckout | null {
+  try {
+    const raw = sessionStorage.getItem(CHECKOUT_SESSION_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<StoredCheckout>
+    if (
+      typeof parsed.orderId === 'string' &&
+      parsed.orderId.length > 0 &&
+      typeof parsed.orderAccessToken === 'string' &&
+      parsed.orderAccessToken.length > 0
+    ) {
+      return { orderId: parsed.orderId, orderAccessToken: parsed.orderAccessToken }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+function clearCheckoutSession(): void {
+  try {
+    sessionStorage.removeItem(CHECKOUT_SESSION_KEY)
+  } catch {
+    // ignore
+  }
+}
+
+function formatCreateOrderError(err: unknown): string {
+  if (err instanceof ApiError) {
+    switch (err.code) {
+      case 'INVALID_BODY':
+        return 'Please check your name, email, 10-digit mobile number, and quantity and try again.'
+      case 'SOLD_OUT':
+        return 'Not enough passes remain for this event. Please reduce quantity or pick another event.'
+      case 'QTY_LIMIT_EXCEEDED':
+        return 'You can book up to 10 passes per order.'
+      case 'PAYMENT_GATEWAY_ERROR':
+        return 'Payment gateway is temporarily unavailable. You were not charged — please try again shortly.'
+      default:
+        return 'Unable to start checkout right now. Please try again.'
+    }
+  }
+  return 'Network error while connecting to the ticketing server. Please check your connection and try again.'
+}
+
 export default function TicketsPage({
   onNavigateHome,
 }: {
@@ -1036,10 +1109,46 @@ export default function TicketsPage({
   const [activeSeason, setActiveSeason] = useState<Season>(1)
   const [selectedSlug, setSelectedSlug] = useState<string>('launch')
   const [scale, setScale] = useState<number>(1)
-  const [bookingSuccess, setBookingSuccess] = useState<boolean>(false)
   const [viewAllSubtickets, setViewAllSubtickets] = useState<boolean>(false)
 
+  // Checkout state (real Razorpay + server-verified polling flow)
+  const [checkoutOpen, setCheckoutOpen] = useState<boolean>(false)
+  const [checkoutPhase, setCheckoutPhase] = useState<CheckoutPhase>('form')
+  const [buyerName, setBuyerName] = useState<string>('')
+  const [buyerEmail, setBuyerEmail] = useState<string>('')
+  const [buyerPhone, setBuyerPhone] = useState<string>('')
+  const [quantityInput, setQuantityInput] = useState<string>('1')
+  const [fieldErrors, setFieldErrors] = useState<CheckoutFieldErrors>({})
+  const [checkoutError, setCheckoutError] = useState<string | null>(null)
+  const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null)
+  const [serverAmountPaise, setServerAmountPaise] = useState<number | null>(null)
+
   const wrapRef = useRef<HTMLDivElement>(null)
+  const checkoutPanelRef = useRef<HTMLDivElement>(null)
+  const pollTimerRef = useRef<number | null>(null)
+  const pollRunIdRef = useRef<number>(0)
+  const activeOrderRef = useRef<StoredCheckout | null>(null)
+
+  const stopPolling = useCallback(() => {
+    pollRunIdRef.current += 1
+    if (pollTimerRef.current !== null) {
+      window.clearTimeout(pollTimerRef.current)
+      pollTimerRef.current = null
+    }
+  }, [])
+
+  const resetCheckout = useCallback(
+    (closePanel: boolean) => {
+      stopPolling()
+      if (closePanel) setCheckoutOpen(false)
+      setCheckoutPhase('form')
+      setFieldErrors({})
+      setCheckoutError(null)
+      setCheckoutNotice(null)
+      setServerAmountPaise(null)
+    },
+    [stopPolling],
+  )
 
   const seasonGroups = useMemo(() => groupEventsBySeason(events), [events])
   const currentGroup = seasonGroups[activeSeason]
@@ -1050,6 +1159,189 @@ export default function TicketsPage({
     const allSeasonTickets = [...mainCards, ...selectionCities]
     return allSeasonTickets.find((t) => t.slug === selectedSlug) ?? mainCards[0] ?? selectionCities[0] ?? null
   }, [mainCards, selectionCities, selectedSlug])
+
+  // Stop any active polling when the selected ticket changes or the page unmounts.
+  useEffect(() => {
+    return () => {
+      stopPolling()
+    }
+  }, [selectedTicket?.slug, stopPolling])
+
+  const startPolling = useCallback(
+    (orderId: string, orderAccessToken: string) => {
+      if (!orderId || !orderAccessToken) return
+      stopPolling()
+      const runId = pollRunIdRef.current
+      setCheckoutPhase('polling')
+      setCheckoutError(null)
+      setCheckoutNotice(null)
+
+      const pollAttempt = async (attempt: number) => {
+        if (pollRunIdRef.current !== runId) return
+        try {
+          const status = await api.getOrder(orderId, orderAccessToken)
+          if (pollRunIdRef.current !== runId) return
+
+          if (status.status === 'paid') {
+            const firstCode = status.tickets[0]?.code
+            if (firstCode) {
+              stopPolling()
+              clearCheckoutSession()
+              activeOrderRef.current = null
+              window.location.hash = '#/t/' + firstCode
+              return
+            }
+          } else if (status.status === 'expired' || status.status === 'failed') {
+            stopPolling()
+            clearCheckoutSession()
+            activeOrderRef.current = null
+            setCheckoutPhase('expired')
+            setCheckoutError('Your hold expired. Please try again.')
+            return
+          } else if (status.status === 'refund_pending' || status.status === 'refunded') {
+            stopPolling()
+            clearCheckoutSession()
+            activeOrderRef.current = null
+            setCheckoutPhase('refund')
+            setCheckoutNotice(
+              'Your payment could not be confirmed for these seats and a full refund is being processed. Please contact BEL support if you need assistance.',
+            )
+            return
+          }
+        } catch {
+          // Transient poll error; continue retrying until max attempts.
+        }
+
+        if (pollRunIdRef.current !== runId) return
+        if (attempt >= POLL_MAX_ATTEMPTS) {
+          stopPolling()
+          setCheckoutPhase('dismissed')
+          setCheckoutNotice(
+            'Still waiting for payment confirmation from Razorpay. If you completed payment, check status again below.',
+          )
+          return
+        }
+
+        pollTimerRef.current = window.setTimeout(() => {
+          void pollAttempt(attempt + 1)
+        }, POLL_INTERVAL_MS)
+      }
+
+      void pollAttempt(1)
+    },
+    [stopPolling],
+  )
+
+  const startCheckout = useCallback(
+    (ticket: EventTicketView) => {
+      if (ticket.isSoldOut || ticket.ticketTypes.length === 0) return
+      stopPolling()
+      setCheckoutOpen(true)
+      setCheckoutPhase('form')
+      setFieldErrors({})
+      setCheckoutError(null)
+      setCheckoutNotice(null)
+      setServerAmountPaise(null)
+      window.setTimeout(() => {
+        checkoutPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      }, 40)
+    },
+    [stopPolling],
+  )
+
+  const handleCheckoutSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    if (!selectedTicket || selectedTicket.isSoldOut) return
+    const primaryTier = selectedTicket.ticketTypes[0]
+    if (!primaryTier) return
+
+    const trimmedName = buyerName.trim()
+    const trimmedEmail = buyerEmail.trim()
+    const trimmedPhone = buyerPhone.trim()
+    const qtyNumber = Number(quantityInput)
+
+    const errors: CheckoutFieldErrors = {}
+    if (trimmedName.length < 2 || trimmedName.length > 80) {
+      errors.name = 'Enter your full name (2–80 characters).'
+    }
+    if (trimmedEmail.length === 0 || trimmedEmail.length > 160 || !EMAIL_RE.test(trimmedEmail)) {
+      errors.email = 'Enter a valid email address (max 160 characters).'
+    }
+    if (!INDIAN_MOBILE_RE.test(trimmedPhone)) {
+      errors.phone = 'Enter a valid 10-digit Indian mobile number.'
+    }
+    if (!/^\d+$/.test(quantityInput.trim()) || !Number.isInteger(qtyNumber) || qtyNumber < 1 || qtyNumber > 10) {
+      errors.qty = 'Quantity must be a whole number between 1 and 10.'
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors)
+      return
+    }
+
+    setFieldErrors({})
+    setCheckoutError(null)
+    setCheckoutNotice(null)
+    setServerAmountPaise(null)
+    setCheckoutPhase('creating')
+
+    try {
+      const order = await api.createOrder({
+        name: trimmedName,
+        email: trimmedEmail,
+        phone: trimmedPhone,
+        items: [{ ticketTypeId: primaryTier.id, qty: qtyNumber }],
+      })
+
+      const stored: StoredCheckout = {
+        orderId: order.orderId,
+        orderAccessToken: order.orderAccessToken,
+      }
+      saveCheckoutSession(stored)
+      activeOrderRef.current = stored
+      setServerAmountPaise(order.amountPaise)
+      setCheckoutPhase('razorpay')
+
+      try {
+        await openRazorpay(
+          order,
+          () => {
+            startPolling(order.orderId, order.orderAccessToken)
+          },
+          () => {
+            setCheckoutPhase('dismissed')
+            setCheckoutNotice(
+              'Payment window closed. If you already completed payment, click below to check your pass status.',
+            )
+          },
+        )
+      } catch {
+        setCheckoutPhase('dismissed')
+        setCheckoutError(
+          'Could not open the Razorpay payment window. Please allow checkout.razorpay.com or try again.',
+        )
+      }
+    } catch (err) {
+      setCheckoutPhase('form')
+      setCheckoutError(formatCreateOrderError(err))
+    }
+  }
+
+  const handleResumeStatusCheck = () => {
+    const stored = readCheckoutSession() ?? activeOrderRef.current
+    if (!stored?.orderId || !stored?.orderAccessToken) {
+      setCheckoutPhase('form')
+      setCheckoutError('No active checkout session found. Please start a fresh booking.')
+      return
+    }
+    startPolling(stored.orderId, stored.orderAccessToken)
+  }
+
+  const handleFreshCheckout = () => {
+    clearCheckoutSession()
+    activeOrderRef.current = null
+    resetCheckout(false)
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -1091,11 +1383,11 @@ export default function TicketsPage({
       setActiveSeason(target.season)
       setSelectedSlug(target.slug)
       setViewAllSubtickets(false)
-      setBookingSuccess(false)
+      resetCheckout(true)
     }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
-  }, [events.length, seasonGroups])
+  }, [events.length, seasonGroups, resetCheckout])
 
   // Dynamic ticket auto-scaling
   useEffect(() => {
@@ -1125,7 +1417,7 @@ export default function TicketsPage({
 
   const handleSelectTicket = (slug: string) => {
     setSelectedSlug(slug)
-    setBookingSuccess(false)
+    resetCheckout(true)
     try {
       window.history.replaceState(null, '', `#/tickets?id=${slug}`)
     } catch {
@@ -1137,7 +1429,7 @@ export default function TicketsPage({
     if (season === activeSeason) return
     setActiveSeason(season)
     setViewAllSubtickets(false)
-    setBookingSuccess(false)
+    resetCheckout(true)
     const nextSlug = getDefaultSlugForGroup(seasonGroups[season])
     setSelectedSlug(nextSlug)
     try {
@@ -1718,12 +2010,10 @@ export default function TicketsPage({
                 </div>
 
                 <button
-                  disabled={selectedTicket.isSoldOut}
-                  onClick={() => {
-                    if (!selectedTicket.isSoldOut) setBookingSuccess(true)
-                  }}
+                  disabled={selectedTicket.isSoldOut || selectedTicket.ticketTypes.length === 0}
+                  onClick={() => startCheckout(selectedTicket)}
                   className={`px-7 sm:px-9 py-3 font-heading text-xs sm:text-sm font-bold tracking-[0.2em] uppercase shadow-[0_4px_16px_rgba(0,0,0,0.4)] transition-all ${
-                    selectedTicket.isSoldOut
+                    selectedTicket.isSoldOut || selectedTicket.ticketTypes.length === 0
                       ? 'opacity-50 cursor-not-allowed'
                       : 'hover:brightness-110 active:scale-95 cursor-pointer'
                   }`}
@@ -1738,36 +2028,247 @@ export default function TicketsPage({
               </div>
             </div>
 
-            {/* Booking Notification Banner */}
-            {bookingSuccess && !selectedTicket.isSoldOut && (
+            {/* ─── Real Razorpay Checkout Panel ─── */}
+            {checkoutOpen && !selectedTicket.isSoldOut && selectedTicket.ticketTypes.length > 0 && (
               <div
-                className="mt-4 p-4 bg-[#191816] border flex items-center justify-between animate-fadeIn"
-                style={{ borderColor: isDarkSelected ? '#FFFFFF' : ticketColor }}
+                ref={checkoutPanelRef}
+                className="mt-4 p-5 sm:p-6 bg-[#161513] border border-[#C5A15A]/50 shadow-[0_12px_32px_rgba(0,0,0,0.6)] animate-fadeIn"
               >
-                <div className="flex items-center gap-3">
-                  <img
-                    src={belLogo}
-                    alt="BEL Official"
-                    className="w-8 h-8 object-contain filter drop-shadow-[0_2px_8px_rgba(197,161,90,0.5)] shrink-0"
-                  />
+                <div className="flex items-start justify-between gap-4 pb-4 border-b border-white/10">
                   <div>
-                    <span
-                      className="font-heading text-xs font-bold uppercase block"
-                      style={{ color: isDarkSelected ? '#FFFFFF' : ticketColor }}
-                    >
-                      PASS RESERVED: {selectedTicket.name} ({selectedTicket.discountPrice})
+                    <span className="font-heading text-[10px] font-bold tracking-[0.22em] text-[#C5A15A] uppercase block">
+                      OFFICIAL CHECKOUT · RAZORPAY SECURED
                     </span>
-                    <span className="font-body text-xs text-[#A7A095]">
-                      Your pass has been locked in for Boxing Entertainment League Season {activeSeason} · {selectedTicket.venue}.
+                    <h3 className="mt-1 font-heading text-sm sm:text-base font-bold uppercase tracking-wider text-[#F2E9D7]">
+                      {selectedTicket.name}
+                      {selectedTicket.ticketTypes[0]?.name ? ` — ${selectedTicket.ticketTypes[0].name}` : ''}
+                    </h3>
+                    <p className="font-body text-xs text-[#A7A095]">
+                      {selectedTicket.date} · {selectedTicket.venue}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={checkoutPhase === 'creating'}
+                    onClick={() => resetCheckout(true)}
+                    className="text-xs font-heading tracking-widest text-[#A7A095] hover:text-[#F2E9D7] uppercase cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    ✕ Close
+                  </button>
+                </div>
+
+                {serverAmountPaise !== null && (
+                  <div className="mt-4 px-3.5 py-2.5 bg-[#0B0B0A] border border-[#C5A15A]/40 flex items-center justify-between">
+                    <span className="font-heading text-[10px] tracking-[0.2em] text-[#A7A095] uppercase">
+                      ORDER TOTAL (SERVER VERIFIED)
+                    </span>
+                    <span className="font-display text-lg font-bold text-[#C5A15A]">
+                      {formatPaiseToInr(serverAmountPaise)}
                     </span>
                   </div>
-                </div>
-                <button
-                  onClick={() => setBookingSuccess(false)}
-                  className="text-xs font-heading tracking-widest text-[#A7A095] hover:text-[#F2E9D7] uppercase cursor-pointer"
-                >
-                  ✕ Close
-                </button>
+                )}
+
+                {checkoutError && (
+                  <div
+                    role="alert"
+                    className="mt-4 px-3.5 py-3 bg-[#DC2626]/10 border border-[#DC2626]/50 text-[#FCA5A5] font-body text-xs"
+                  >
+                    {checkoutError}
+                  </div>
+                )}
+
+                {checkoutNotice && (
+                  <div className="mt-4 px-3.5 py-3 bg-[#C5A15A]/10 border border-[#C5A15A]/40 text-[#F2E9D7] font-body text-xs">
+                    {checkoutNotice}
+                  </div>
+                )}
+
+                {(checkoutPhase === 'form' || checkoutPhase === 'creating') && (
+                  <form onSubmit={handleCheckoutSubmit} noValidate className="mt-4 space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label
+                          htmlFor="bel-checkout-name"
+                          className="block font-heading text-[10px] font-bold tracking-[0.18em] text-[#C5A15A] uppercase mb-1.5"
+                        >
+                          Full Name
+                        </label>
+                        <input
+                          id="bel-checkout-name"
+                          type="text"
+                          autoComplete="name"
+                          maxLength={80}
+                          disabled={checkoutPhase === 'creating'}
+                          value={buyerName}
+                          onChange={(e) => {
+                            setBuyerName(e.target.value)
+                            if (fieldErrors.name) setFieldErrors((prev) => ({ ...prev, name: undefined }))
+                          }}
+                          placeholder="e.g. Arjun Kumar"
+                          className="w-full bg-[#0B0B0A] border border-white/15 px-3.5 py-2.5 text-sm font-body text-[#F2E9D7] placeholder:text-[#A7A095]/50 focus:border-[#C5A15A] focus:outline-none disabled:opacity-60"
+                        />
+                        {fieldErrors.name && (
+                          <p className="mt-1 text-xs font-body text-[#F87171]">{fieldErrors.name}</p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="bel-checkout-email"
+                          className="block font-heading text-[10px] font-bold tracking-[0.18em] text-[#C5A15A] uppercase mb-1.5"
+                        >
+                          Email Address
+                        </label>
+                        <input
+                          id="bel-checkout-email"
+                          type="email"
+                          autoComplete="email"
+                          maxLength={160}
+                          disabled={checkoutPhase === 'creating'}
+                          value={buyerEmail}
+                          onChange={(e) => {
+                            setBuyerEmail(e.target.value)
+                            if (fieldErrors.email) setFieldErrors((prev) => ({ ...prev, email: undefined }))
+                          }}
+                          placeholder="you@example.com"
+                          className="w-full bg-[#0B0B0A] border border-white/15 px-3.5 py-2.5 text-sm font-body text-[#F2E9D7] placeholder:text-[#A7A095]/50 focus:border-[#C5A15A] focus:outline-none disabled:opacity-60"
+                        />
+                        {fieldErrors.email && (
+                          <p className="mt-1 text-xs font-body text-[#F87171]">{fieldErrors.email}</p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="bel-checkout-phone"
+                          className="block font-heading text-[10px] font-bold tracking-[0.18em] text-[#C5A15A] uppercase mb-1.5"
+                        >
+                          10-Digit Mobile Number (India)
+                        </label>
+                        <input
+                          id="bel-checkout-phone"
+                          type="tel"
+                          inputMode="numeric"
+                          autoComplete="tel-national"
+                          maxLength={10}
+                          disabled={checkoutPhase === 'creating'}
+                          value={buyerPhone}
+                          onChange={(e) => {
+                            setBuyerPhone(e.target.value.replace(/\D/g, '').slice(0, 10))
+                            if (fieldErrors.phone) setFieldErrors((prev) => ({ ...prev, phone: undefined }))
+                          }}
+                          placeholder="9876543210"
+                          className="w-full bg-[#0B0B0A] border border-white/15 px-3.5 py-2.5 text-sm font-body text-[#F2E9D7] placeholder:text-[#A7A095]/50 focus:border-[#C5A15A] focus:outline-none disabled:opacity-60"
+                        />
+                        {fieldErrors.phone && (
+                          <p className="mt-1 text-xs font-body text-[#F87171]">{fieldErrors.phone}</p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="bel-checkout-qty"
+                          className="block font-heading text-[10px] font-bold tracking-[0.18em] text-[#C5A15A] uppercase mb-1.5"
+                        >
+                          Quantity (1–10)
+                        </label>
+                        <input
+                          id="bel-checkout-qty"
+                          type="number"
+                          min={1}
+                          max={10}
+                          step={1}
+                          disabled={checkoutPhase === 'creating'}
+                          value={quantityInput}
+                          onChange={(e) => {
+                            setQuantityInput(e.target.value)
+                            if (fieldErrors.qty) setFieldErrors((prev) => ({ ...prev, qty: undefined }))
+                          }}
+                          className="w-full bg-[#0B0B0A] border border-white/15 px-3.5 py-2.5 text-sm font-body text-[#F2E9D7] focus:border-[#C5A15A] focus:outline-none disabled:opacity-60"
+                        />
+                        {fieldErrors.qty && (
+                          <p className="mt-1 text-xs font-body text-[#F87171]">{fieldErrors.qty}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <p className="font-body text-[11px] text-[#A7A095]">
+                        Exact payable amount is confirmed by the server before Razorpay opens. Tickets are delivered immediately after webhook verification.
+                      </p>
+                      <button
+                        type="submit"
+                        disabled={checkoutPhase === 'creating'}
+                        className="shrink-0 bg-[#C5A15A] text-[#0B0B0A] px-7 py-3 font-heading text-xs font-bold tracking-[0.2em] uppercase hover:brightness-110 active:scale-95 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                      >
+                        {checkoutPhase === 'creating' ? 'Securing your pass…' : 'Continue to Payment →'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {checkoutPhase === 'razorpay' && (
+                  <div className="mt-4 py-3 flex items-center gap-3 text-xs font-body text-[#A7A095]">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#C5A15A] animate-pulse shrink-0" />
+                    <span>Complete your payment in the Razorpay checkout window…</span>
+                  </div>
+                )}
+
+                {checkoutPhase === 'polling' && (
+                  <div className="mt-4 py-3 flex items-center gap-3 text-xs font-body text-[#F2E9D7]">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#C5A15A] animate-pulse shrink-0" />
+                    <span>Confirming your payment with Razorpay and issuing your official pass…</span>
+                  </div>
+                )}
+
+                {checkoutPhase === 'dismissed' && (
+                  <div className="mt-4 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleResumeStatusCheck}
+                      className="bg-[#C5A15A] text-[#0B0B0A] px-5 py-2.5 font-heading text-xs font-bold tracking-[0.16em] uppercase hover:brightness-110 transition-all cursor-pointer"
+                    >
+                      I&apos;ve completed payment — check status
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleFreshCheckout}
+                      className="border border-white/20 px-4 py-2.5 font-heading text-xs font-bold tracking-[0.16em] text-[#A7A095] uppercase hover:text-[#F2E9D7] hover:border-white/40 transition-colors cursor-pointer"
+                    >
+                      Start a new booking
+                    </button>
+                  </div>
+                )}
+
+                {checkoutPhase === 'expired' && (
+                  <div className="mt-4">
+                    <button
+                      type="button"
+                      onClick={handleFreshCheckout}
+                      className="bg-[#C5A15A] text-[#0B0B0A] px-5 py-2.5 font-heading text-xs font-bold tracking-[0.16em] uppercase hover:brightness-110 transition-all cursor-pointer"
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )}
+
+                {checkoutPhase === 'refund' && (
+                  <div className="mt-4 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleFreshCheckout}
+                      className="border border-[#C5A15A]/60 px-4 py-2.5 font-heading text-xs font-bold tracking-[0.16em] text-[#C5A15A] uppercase hover:bg-[#C5A15A] hover:text-[#0B0B0A] transition-colors cursor-pointer"
+                    >
+                      Book another pass
+                    </button>
+                    <a
+                      href="#/recover"
+                      className="font-body text-xs text-[#A7A095] hover:text-[#C5A15A] transition-colors"
+                    >
+                      Already have a pass? Recover it →
+                    </a>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1821,15 +2322,15 @@ export default function TicketsPage({
                           )}
                         </span>
                         <button
-                          disabled={cityTicket.isSoldOut}
+                          disabled={cityTicket.isSoldOut || cityTicket.ticketTypes.length === 0}
                           onClick={() => {
-                            if (cityTicket.isSoldOut) return
+                            if (cityTicket.isSoldOut || cityTicket.ticketTypes.length === 0) return
                             handleSelectTicket(cityTicket.slug)
                             setViewAllSubtickets(false)
-                            setBookingSuccess(true)
+                            startCheckout(cityTicket)
                           }}
                           className={`border border-[#C8B78B] bg-[#C8B78B]/10 px-4 py-1.5 font-heading text-xs font-bold tracking-wider uppercase transition-colors ${
-                            cityTicket.isSoldOut
+                            cityTicket.isSoldOut || cityTicket.ticketTypes.length === 0
                               ? 'opacity-50 cursor-not-allowed text-[#A7A095]'
                               : 'hover:bg-[#C8B78B] hover:text-[#0B0B0A] cursor-pointer'
                           }`}
