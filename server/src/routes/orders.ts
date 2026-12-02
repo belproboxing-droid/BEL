@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { pool, withTransaction } from '../db.js'
 import { env } from '../env.js'
 import type { DbQuery } from '../lib/auth.js'
-import { razorpay } from '../lib/razorpay.js'
+import { isValidCheckoutSignature, razorpay } from '../lib/razorpay.js'
 
 const OrderBody = z.object({
   name: z.string().trim().min(2).max(80),
@@ -38,6 +38,11 @@ export interface OrderRouteDeps {
     receipt: string
     notes: Record<string, string>
   }) => Promise<{ id: string }>
+  isValidCheckoutSignature?: (
+    razorpayOrderId: string,
+    razorpayPaymentId: string,
+    signature: string | undefined,
+  ) => boolean
   publicAppUrl?: string
 }
 
@@ -58,6 +63,63 @@ function verifyOrderAccessToken(rawToken: string, storedHash: string | null): bo
   return timingSafeEqual(actual, expected)
 }
 
+function readBodyString(body: Record<string, unknown>, key: string): string {
+  const val = body[key]
+  return typeof val === 'string' ? val.trim() : ''
+}
+
+function hasCheckoutErrorPayload(body: Record<string, unknown>): boolean {
+  if (
+    readBodyString(body, 'error[code]') ||
+    readBodyString(body, 'error[description]') ||
+    readBodyString(body, 'error[reason]')
+  ) {
+    return true
+  }
+  return Boolean(body.error && typeof body.error === 'object')
+}
+
+function extractFailedRazorpayOrderId(body: Record<string, unknown>): string {
+  const direct = readBodyString(body, 'razorpay_order_id')
+  if (direct) return direct
+
+  const nestedKey = readBodyString(body, 'error[metadata][order_id]')
+  if (nestedKey) return nestedKey
+
+  const metadataRaw = readBodyString(body, 'error[metadata]')
+  if (metadataRaw) {
+    try {
+      const parsed = JSON.parse(metadataRaw) as { order_id?: unknown } | null
+      if (parsed && typeof parsed.order_id === 'string' && parsed.order_id.trim()) {
+        return parsed.order_id.trim()
+      }
+    } catch {
+      // ignore malformed metadata JSON
+    }
+  }
+
+  if (body.error && typeof body.error === 'object') {
+    const metadata = (body.error as { metadata?: unknown }).metadata
+    if (metadata && typeof metadata === 'object') {
+      const orderId = (metadata as { order_id?: unknown }).order_id
+      if (typeof orderId === 'string' && orderId.trim()) return orderId.trim()
+    }
+  }
+
+  return ''
+}
+
+function buildCheckoutReturnRedirectUrl(
+  publicAppUrl: string,
+  orderId: string | null,
+  status: 'success' | 'failed',
+): string {
+  const params = new URLSearchParams()
+  if (orderId) params.set('order', orderId)
+  params.set('status', status)
+  return `${publicAppUrl}/#/checkout/return?${params.toString()}`
+}
+
 export const orderRoutes: FastifyPluginAsync<OrderRouteDeps> = async (app, opts) => {
   const db = opts.db ?? pool
   const runInTransaction = opts.runInTransaction ?? withTransaction
@@ -65,7 +127,22 @@ export const orderRoutes: FastifyPluginAsync<OrderRouteDeps> = async (app, opts)
     opts.createRazorpayOrder ??
     ((input: { amount: number; currency: string; receipt: string; notes: Record<string, string> }) =>
       razorpay.orders.create(input))
-  const publicAppUrl = opts.publicAppUrl ?? env.publicAppUrl
+  const verifyCheckoutSignature = opts.isValidCheckoutSignature ?? isValidCheckoutSignature
+  const publicAppUrl = (opts.publicAppUrl ?? env.publicAppUrl).replace(/\/+$/, '')
+
+  // Razorpay Checkout posts application/x-www-form-urlencoded to callback_url.
+  app.addContentTypeParser(
+    'application/x-www-form-urlencoded',
+    { parseAs: 'string' },
+    (_request, body, done) => {
+      const params = new URLSearchParams(typeof body === 'string' ? body : String(body))
+      const parsed: Record<string, string> = {}
+      for (const [k, v] of params.entries()) {
+        parsed[k] = v
+      }
+      done(null, parsed)
+    },
+  )
 
   /**
    * Creates the hold AND the Razorpay order in one round trip.
@@ -281,4 +358,53 @@ export const orderRoutes: FastifyPluginAsync<OrderRouteDeps> = async (app, opts)
       })),
     }
   })
+
+  /**
+   * Razorpay Checkout callback_url target for redirect/UPI/3DS flows.
+   * Verifies the checkout HMAC signature (key secret), looks up our internal
+   * order UUID, and 302-redirects back to the SPA without marking the order paid
+   * (the Razorpay webhook remains the only source of truth).
+   */
+  app.post(
+    '/checkout/return',
+    {
+      config: {
+        rateLimit: { max: 60, timeWindow: '1 minute' },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'no-store')
+      const body = (
+        request.body && typeof request.body === 'object' ? request.body : {}
+      ) as Record<string, unknown>
+
+      const razorpayOrderId = readBodyString(body, 'razorpay_order_id')
+      const razorpayPaymentId = readBodyString(body, 'razorpay_payment_id')
+      const razorpaySignature = readBodyString(body, 'razorpay_signature')
+
+      if (hasCheckoutErrorPayload(body) && !razorpaySignature) {
+        const failedRzpOrderId = extractFailedRazorpayOrderId(body)
+        let orderId: string | null = null
+        if (failedRzpOrderId) {
+          const hit = await db.query<{ id: string }>(
+            `select id from orders where razorpay_order_id = $1`,
+            [failedRzpOrderId],
+          )
+          orderId = hit.rows[0]?.id ?? null
+        }
+        return reply.redirect(buildCheckoutReturnRedirectUrl(publicAppUrl, orderId, 'failed'), 302)
+      }
+
+      if (!verifyCheckoutSignature(razorpayOrderId, razorpayPaymentId, razorpaySignature)) {
+        return reply.code(401).send({ error: 'INVALID_SIGNATURE' })
+      }
+
+      const orderLookup = await db.query<{ id: string }>(
+        `select id from orders where razorpay_order_id = $1`,
+        [razorpayOrderId],
+      )
+      const orderId = orderLookup.rows[0]?.id ?? null
+      return reply.redirect(buildCheckoutReturnRedirectUrl(publicAppUrl, orderId, 'success'), 302)
+    },
+  )
 }

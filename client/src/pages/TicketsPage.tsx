@@ -1,5 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
-import { ApiError, api, openRazorpay, type EventDto, type TicketType } from '../lib/api'
+import {
+  ApiError,
+  api,
+  clearCheckoutSession,
+  createOrderPoller,
+  openRazorpay,
+  parseCheckoutReturn,
+  readCheckoutSession,
+  resolveCheckoutCredentials,
+  saveCheckoutSession,
+  type EventDto,
+  type StoredCheckout,
+  type TicketType,
+} from '../lib/api'
 import grandLaunchFightBg from '../assets/images/grand-launch-fight.webp'
 import partyBg from '../assets/images/new-year-party.webp'
 import trainingBg from '../assets/images/training-sparring.webp'
@@ -1024,7 +1037,6 @@ const MAIN_GRID_COLS: Record<number, string> = {
   7: 'lg:grid-cols-7',
 }
 
-const CHECKOUT_SESSION_KEY = 'bel.checkout'
 const POLL_INTERVAL_MS = 3000
 const POLL_MAX_ATTEMPTS = 40
 const INDIAN_MOBILE_RE = /^[6-9]\d{9}$/
@@ -1032,9 +1044,21 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 
 type CheckoutPhase = 'form' | 'creating' | 'razorpay' | 'polling' | 'dismissed' | 'expired' | 'refund'
 
-interface StoredCheckout {
-  orderId: string
-  orderAccessToken: string
+type ReturnBannerPhase =
+  | 'polling'
+  | 'failed'
+  | 'missing_session'
+  | 'token_mismatch'
+  | 'not_found'
+  | 'expired'
+  | 'refund'
+  | 'timeout'
+
+interface ReturnBannerState {
+  phase: ReturnBannerPhase
+  title: string
+  message: string
+  canRetryCheck: boolean
 }
 
 interface CheckoutFieldErrors {
@@ -1042,41 +1066,6 @@ interface CheckoutFieldErrors {
   email?: string
   phone?: string
   qty?: string
-}
-
-function saveCheckoutSession(data: StoredCheckout): void {
-  try {
-    sessionStorage.setItem(CHECKOUT_SESSION_KEY, JSON.stringify(data))
-  } catch {
-    // Ignore storage quota/privacy-mode errors; activeOrderRef serves as fallback.
-  }
-}
-
-function readCheckoutSession(): StoredCheckout | null {
-  try {
-    const raw = sessionStorage.getItem(CHECKOUT_SESSION_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as Partial<StoredCheckout>
-    if (
-      typeof parsed.orderId === 'string' &&
-      parsed.orderId.length > 0 &&
-      typeof parsed.orderAccessToken === 'string' &&
-      parsed.orderAccessToken.length > 0
-    ) {
-      return { orderId: parsed.orderId, orderAccessToken: parsed.orderAccessToken }
-    }
-    return null
-  } catch {
-    return null
-  }
-}
-
-function clearCheckoutSession(): void {
-  try {
-    sessionStorage.removeItem(CHECKOUT_SESSION_KEY)
-  } catch {
-    // ignore
-  }
 }
 
 function formatCreateOrderError(err: unknown): string {
@@ -1122,19 +1111,16 @@ export default function TicketsPage({
   const [checkoutError, setCheckoutError] = useState<string | null>(null)
   const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null)
   const [serverAmountPaise, setServerAmountPaise] = useState<number | null>(null)
+  const [returnState, setReturnState] = useState<ReturnBannerState | null>(null)
 
   const wrapRef = useRef<HTMLDivElement>(null)
   const checkoutPanelRef = useRef<HTMLDivElement>(null)
-  const pollTimerRef = useRef<number | null>(null)
-  const pollRunIdRef = useRef<number>(0)
+  const pollerRef = useRef<ReturnType<typeof createOrderPoller> | null>(null)
   const activeOrderRef = useRef<StoredCheckout | null>(null)
 
   const stopPolling = useCallback(() => {
-    pollRunIdRef.current += 1
-    if (pollTimerRef.current !== null) {
-      window.clearTimeout(pollTimerRef.current)
-      pollTimerRef.current = null
-    }
+    pollerRef.current?.stop()
+    pollerRef.current = null
   }, [])
 
   const resetCheckout = useCallback(
@@ -1160,77 +1146,208 @@ export default function TicketsPage({
     return allSeasonTickets.find((t) => t.slug === selectedSlug) ?? mainCards[0] ?? selectionCities[0] ?? null
   }, [mainCards, selectionCities, selectedSlug])
 
-  // Stop any active polling when the selected ticket changes or the page unmounts.
+  // Stop any active polling when the page unmounts.
   useEffect(() => {
     return () => {
       stopPolling()
     }
-  }, [selectedTicket?.slug, stopPolling])
+  }, [stopPolling])
 
   const startPolling = useCallback(
     (orderId: string, orderAccessToken: string) => {
       if (!orderId || !orderAccessToken) return
       stopPolling()
-      const runId = pollRunIdRef.current
       setCheckoutPhase('polling')
       setCheckoutError(null)
       setCheckoutNotice(null)
 
-      const pollAttempt = async (attempt: number) => {
-        if (pollRunIdRef.current !== runId) return
-        try {
-          const status = await api.getOrder(orderId, orderAccessToken)
-          if (pollRunIdRef.current !== runId) return
-
-          if (status.status === 'paid') {
-            const firstCode = status.tickets[0]?.code
-            if (firstCode) {
-              stopPolling()
-              clearCheckoutSession()
-              activeOrderRef.current = null
-              window.location.hash = '#/t/' + firstCode
-              return
-            }
-          } else if (status.status === 'expired' || status.status === 'failed') {
-            stopPolling()
-            clearCheckoutSession()
-            activeOrderRef.current = null
-            setCheckoutPhase('expired')
-            setCheckoutError('Your hold expired. Please try again.')
-            return
-          } else if (status.status === 'refund_pending' || status.status === 'refunded') {
-            stopPolling()
-            clearCheckoutSession()
-            activeOrderRef.current = null
+      const poller = createOrderPoller({
+        getOrder: api.getOrder,
+        clearSession: () => {
+          clearCheckoutSession()
+          activeOrderRef.current = null
+        },
+        onPaid: (firstCode) => {
+          pollerRef.current = null
+          window.location.hash = '#/t/' + firstCode
+        },
+        onTerminalError: (reason) => {
+          pollerRef.current = null
+          if (reason === 'refund') {
             setCheckoutPhase('refund')
             setCheckoutNotice(
               'Your payment could not be confirmed for these seats and a full refund is being processed. Please contact BEL support if you need assistance.',
             )
             return
           }
-        } catch {
-          // Transient poll error; continue retrying until max attempts.
-        }
-
-        if (pollRunIdRef.current !== runId) return
-        if (attempt >= POLL_MAX_ATTEMPTS) {
-          stopPolling()
+          if (reason === 'not_found') {
+            setCheckoutPhase('dismissed')
+            setCheckoutError(
+              'We could not verify this checkout session. If your payment went through, please check your email for the ticket or recover your pass below.',
+            )
+            return
+          }
+          setCheckoutPhase('expired')
+          setCheckoutError(
+            'Your hold expired. If you completed payment, check your email for the ticket or try booking again.',
+          )
+        },
+        onTimeout: () => {
+          pollerRef.current = null
           setCheckoutPhase('dismissed')
           setCheckoutNotice(
-            'Still waiting for payment confirmation from Razorpay. If you completed payment, check status again below.',
+            'Still waiting for payment confirmation from Razorpay. If you completed payment, check status again below or check your email for the ticket.',
           )
-          return
-        }
+        },
+        schedule: (fn, delayMs) => window.setTimeout(fn, delayMs),
+        cancelSchedule: (handle) => window.clearTimeout(handle as number),
+        intervalMs: POLL_INTERVAL_MS,
+        maxAttempts: POLL_MAX_ATTEMPTS,
+      })
 
-        pollTimerRef.current = window.setTimeout(() => {
-          void pollAttempt(attempt + 1)
-        }, POLL_INTERVAL_MS)
-      }
-
-      void pollAttempt(1)
+      pollerRef.current = poller
+      poller.start(orderId, orderAccessToken)
     },
     [stopPolling],
   )
+
+  const startReturnPolling = useCallback(
+    (orderId: string, orderAccessToken: string, initialStatus: 'success' | 'failed') => {
+      if (!orderId || !orderAccessToken) return
+      stopPolling()
+      setReturnState({
+        phase: 'polling',
+        title: initialStatus === 'failed' ? 'CHECKING PAYMENT STATUS' : 'CONFIRMING YOUR PAYMENT',
+        message:
+          initialStatus === 'failed'
+            ? 'Checking your order status with BEL servers…'
+            : 'Confirming your payment with Razorpay and issuing your official pass…',
+        canRetryCheck: false,
+      })
+
+      const poller = createOrderPoller({
+        getOrder: api.getOrder,
+        clearSession: () => {
+          clearCheckoutSession()
+          activeOrderRef.current = null
+        },
+        onPaid: (firstCode) => {
+          pollerRef.current = null
+          window.location.hash = '#/t/' + firstCode
+        },
+        onTerminalError: (reason) => {
+          pollerRef.current = null
+          if (reason === 'refund') {
+            setReturnState({
+              phase: 'refund',
+              title: 'REFUND IN PROGRESS',
+              message:
+                'Your payment could not be confirmed for these seats and a full refund is being processed. Check your email or recover existing passes below.',
+              canRetryCheck: false,
+            })
+            return
+          }
+          if (reason === 'not_found') {
+            setReturnState({
+              phase: 'not_found',
+              title: 'CHECKOUT SESSION UNAVAILABLE',
+              message:
+                'We could not verify this order in your current browser session. If your payment succeeded, please check your email for the ticket or recover your pass below.',
+              canRetryCheck: false,
+            })
+            return
+          }
+          setReturnState({
+            phase: 'expired',
+            title: 'HOLD EXPIRED',
+            message:
+              'Your seat hold expired before payment was confirmed. If you were charged, please check your email for the ticket or recover your pass below.',
+            canRetryCheck: false,
+          })
+        },
+        onTimeout: () => {
+          pollerRef.current = null
+          if (initialStatus === 'failed') {
+            setReturnState({
+              phase: 'failed',
+              title: 'PAYMENT NOT COMPLETED',
+              message:
+                'Your payment did not go through and no pass was issued. If any amount was debited, check your email for the ticket or recover your pass below.',
+              canRetryCheck: true,
+            })
+            return
+          }
+          setReturnState({
+            phase: 'timeout',
+            title: 'WAITING FOR CONFIRMATION',
+            message:
+              'Still waiting for payment confirmation from Razorpay. If you completed payment, check your email for the ticket, check status again below, or recover your pass.',
+            canRetryCheck: true,
+          })
+        },
+        schedule: (fn, delayMs) => window.setTimeout(fn, delayMs),
+        cancelSchedule: (handle) => window.clearTimeout(handle as number),
+        intervalMs: POLL_INTERVAL_MS,
+        maxAttempts: initialStatus === 'failed' ? 1 : POLL_MAX_ATTEMPTS,
+      })
+
+      pollerRef.current = poller
+      poller.start(orderId, orderAccessToken, initialStatus === 'failed' ? 1 : POLL_MAX_ATTEMPTS)
+    },
+    [stopPolling],
+  )
+
+  // Resume payment confirmation when Razorpay redirects back to #/checkout/return?order=...
+  useEffect(() => {
+    const resumeFromReturnRoute = () => {
+      const parsed = parseCheckoutReturn(window.location)
+      if (!parsed.isReturn) return
+
+      const stored = readCheckoutSession() ?? activeOrderRef.current
+      const resolution = resolveCheckoutCredentials(parsed.orderId, stored)
+
+      if (resolution.kind === 'missing_session') {
+        setReturnState({
+          phase: 'missing_session',
+          title:
+            parsed.status === 'failed'
+              ? 'PAYMENT WAS NOT COMPLETED'
+              : 'CHECK YOUR EMAIL FOR YOUR TICKET',
+          message:
+            parsed.status === 'failed'
+              ? 'Your payment did not go through. If any amount was debited, please check your email for the ticket or recover your pass using your mobile number.'
+              : 'We could not find your active browser checkout session. If your payment succeeded, please check your email for the ticket or recover your pass below.',
+          canRetryCheck: false,
+        })
+        return
+      }
+
+      if (resolution.kind === 'token_mismatch') {
+        setReturnState({
+          phase: 'token_mismatch',
+          title: 'CHECKOUT SESSION MISMATCH',
+          message:
+            'This order does not match your active browser session. If your payment succeeded, please check your email for the ticket or recover your pass below.',
+          canRetryCheck: false,
+        })
+        return
+      }
+
+      activeOrderRef.current = {
+        orderId: resolution.orderId,
+        orderAccessToken: resolution.orderAccessToken,
+      }
+      startReturnPolling(
+        resolution.orderId,
+        resolution.orderAccessToken,
+        parsed.status === 'failed' ? 'failed' : 'success',
+      )
+    }
+
+    resumeFromReturnRoute()
+    window.addEventListener('hashchange', resumeFromReturnRoute)
+    return () => window.removeEventListener('hashchange', resumeFromReturnRoute)
+  }, [startReturnPolling])
 
   const startCheckout = useCallback(
     (ticket: EventTicketView) => {
@@ -1311,7 +1428,7 @@ export default function TicketsPage({
           () => {
             setCheckoutPhase('dismissed')
             setCheckoutNotice(
-              'Payment window closed. If you already completed payment, click below to check your pass status.',
+              'Payment window closed. If you already completed payment, check your email for the ticket or click below to check your pass status.',
             )
           },
         )
@@ -1341,6 +1458,31 @@ export default function TicketsPage({
     clearCheckoutSession()
     activeOrderRef.current = null
     resetCheckout(false)
+  }
+
+  const handleRetryReturnCheck = () => {
+    const stored = readCheckoutSession() ?? activeOrderRef.current
+    if (!stored?.orderId || !stored?.orderAccessToken) {
+      setReturnState({
+        phase: 'missing_session',
+        title: 'CHECK YOUR EMAIL FOR YOUR TICKET',
+        message:
+          'No active browser checkout session was found. If your payment went through, please check your email for the ticket or recover your pass below.',
+        canRetryCheck: false,
+      })
+      return
+    }
+    startReturnPolling(stored.orderId, stored.orderAccessToken, 'success')
+  }
+
+  const handleDismissReturnBanner = () => {
+    stopPolling()
+    setReturnState(null)
+    try {
+      window.history.replaceState(null, '', '#/tickets')
+    } catch {
+      // ignore
+    }
   }
 
   useEffect(() => {
@@ -1417,6 +1559,7 @@ export default function TicketsPage({
 
   const handleSelectTicket = (slug: string) => {
     setSelectedSlug(slug)
+    setReturnState(null)
     resetCheckout(true)
     try {
       window.history.replaceState(null, '', `#/tickets?id=${slug}`)
@@ -1429,6 +1572,7 @@ export default function TicketsPage({
     if (season === activeSeason) return
     setActiveSeason(season)
     setViewAllSubtickets(false)
+    setReturnState(null)
     resetCheckout(true)
     const nextSlug = getDefaultSlugForGroup(seasonGroups[season])
     setSelectedSlug(nextSlug)
@@ -1570,6 +1714,72 @@ export default function TicketsPage({
             )}
           </div>
         </div>
+
+        {/* ─── Checkout Return Resume Panel ─── */}
+        {returnState && (
+          <div
+            role={returnState.phase === 'polling' ? 'status' : 'alert'}
+            className="mt-8 p-5 sm:p-6 bg-[#161513] border border-[#C5A15A]/60 shadow-[0_12px_32px_rgba(0,0,0,0.6)] animate-fadeIn"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <span className="font-heading text-[10px] font-bold tracking-[0.22em] text-[#C5A15A] uppercase block">
+                  PAYMENT STATUS · RAZORPAY RETURN
+                </span>
+                <h2 className="mt-1 font-heading text-sm sm:text-base font-bold uppercase tracking-wider text-[#F2E9D7]">
+                  {returnState.title}
+                </h2>
+              </div>
+              {returnState.phase !== 'polling' && (
+                <button
+                  type="button"
+                  onClick={handleDismissReturnBanner}
+                  className="text-xs font-heading tracking-widest text-[#A7A095] hover:text-[#F2E9D7] uppercase cursor-pointer"
+                >
+                  ✕ Dismiss
+                </button>
+              )}
+            </div>
+
+            <div className="mt-3 flex items-start gap-3 text-xs sm:text-sm font-body text-[#F2E9D7]/90">
+              {returnState.phase === 'polling' && (
+                <span className="mt-1 w-2.5 h-2.5 rounded-full bg-[#C5A15A] animate-pulse shrink-0" />
+              )}
+              <p className="leading-relaxed">{returnState.message}</p>
+            </div>
+
+            {returnState.phase !== 'polling' && (
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                {returnState.canRetryCheck && (
+                  <button
+                    type="button"
+                    onClick={handleRetryReturnCheck}
+                    className="bg-[#C5A15A] text-[#0B0B0A] px-5 py-2.5 font-heading text-xs font-bold tracking-[0.16em] uppercase hover:brightness-110 transition-all cursor-pointer"
+                  >
+                    Check status again
+                  </button>
+                )}
+                <a
+                  href="#/recover"
+                  className={
+                    returnState.canRetryCheck
+                      ? 'border border-[#C5A15A]/60 px-4 py-2.5 font-heading text-xs font-bold tracking-[0.16em] text-[#C5A15A] uppercase hover:bg-[#C5A15A] hover:text-[#0B0B0A] transition-colors'
+                      : 'bg-[#C5A15A] text-[#0B0B0A] px-5 py-2.5 font-heading text-xs font-bold tracking-[0.16em] uppercase hover:brightness-110 transition-all'
+                  }
+                >
+                  Recover Your Pass →
+                </a>
+                <button
+                  type="button"
+                  onClick={handleDismissReturnBanner}
+                  className="border border-white/20 px-4 py-2.5 font-heading text-xs font-bold tracking-[0.16em] text-[#A7A095] uppercase hover:text-[#F2E9D7] hover:border-white/40 transition-colors cursor-pointer"
+                >
+                  Browse Event Passes
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* ─── Loading State ─── */}
         {loading && (
@@ -2237,11 +2447,17 @@ export default function TicketsPage({
                     >
                       Start a new booking
                     </button>
+                    <a
+                      href="#/recover"
+                      className="font-body text-xs text-[#A7A095] hover:text-[#C5A15A] transition-colors"
+                    >
+                      Check your email or recover your pass →
+                    </a>
                   </div>
                 )}
 
                 {checkoutPhase === 'expired' && (
-                  <div className="mt-4">
+                  <div className="mt-4 flex flex-wrap items-center gap-3">
                     <button
                       type="button"
                       onClick={handleFreshCheckout}
@@ -2249,6 +2465,12 @@ export default function TicketsPage({
                     >
                       Try again
                     </button>
+                    <a
+                      href="#/recover"
+                      className="font-body text-xs text-[#A7A095] hover:text-[#C5A15A] transition-colors"
+                    >
+                      Already paid? Recover your pass →
+                    </a>
                   </div>
                 )}
 

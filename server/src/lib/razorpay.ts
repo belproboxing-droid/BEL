@@ -19,6 +19,24 @@ export function isValidWebhookSignature(rawBody: string, signature: string | und
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
+/**
+ * Razorpay Checkout callback_url signs `${razorpay_order_id}|${razorpay_payment_id}`
+ * with HMAC-SHA256 using RAZORPAY_KEY_SECRET (not the webhook secret).
+ */
+export function isValidCheckoutSignature(
+  razorpayOrderId: string,
+  razorpayPaymentId: string,
+  signature: string | undefined,
+): boolean {
+  if (!razorpayOrderId || !razorpayPaymentId || !signature) return false
+  const expected = createHmac('sha256', env.razorpayKeySecret)
+    .update(`${razorpayOrderId}|${razorpayPaymentId}`)
+    .digest('hex')
+  const a = Buffer.from(expected, 'utf8')
+  const b = Buffer.from(signature.trim(), 'utf8')
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
 export interface RazorpayPaymentEntity {
   id: string
   order_id: string

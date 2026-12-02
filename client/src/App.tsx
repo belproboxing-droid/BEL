@@ -14,6 +14,7 @@ import Contact from './components/Contact'
 import Footer from './components/Footer'
 import TicketsPage from './pages/TicketsPage'
 import TicketPage from './pages/TicketPage'
+import { isCheckoutReturnPath } from './lib/api'
 import RoundSignalTransition, {
   type RoundSignalTransitionHandle,
 } from './components/RoundSignalTransition'
@@ -28,7 +29,11 @@ type AppRoute = 'home' | 'tickets' | 'ticket' | 'scan' | 'admin' | 'recover'
 
 function isTicketRoute(): boolean {
   const hash = window.location.hash
-  return hash.startsWith('#/tickets') || window.location.pathname === '/tickets'
+  return (
+    hash.startsWith('#/tickets') ||
+    window.location.pathname === '/tickets' ||
+    isCheckoutReturnPath(window.location)
+  )
 }
 
 function extractTicketCode(): string {

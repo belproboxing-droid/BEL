@@ -1,6 +1,7 @@
+const metaEnv = (import.meta as { env?: { VITE_API_URL?: string; DEV?: boolean } }).env
 const API_URL =
-  (import.meta.env.VITE_API_URL as string | undefined) ??
-  (import.meta.env.DEV ? 'http://localhost:3001' : '')
+  metaEnv?.VITE_API_URL ??
+  (metaEnv?.DEV ? 'http://localhost:3001' : '')
 
 export interface TicketType {
   id: string
@@ -475,6 +476,244 @@ export const api = {
 
 export { ApiError }
 
+export const RAZORPAY_CALLBACK_URL = 'https://api.belofficial.in/api/checkout/return'
+export const CHECKOUT_SESSION_KEY = 'bel.checkout'
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export interface StoredCheckout {
+  orderId: string
+  orderAccessToken: string
+}
+
+export interface ParsedCheckoutReturn {
+  isReturn: boolean
+  orderId: string | null
+  status: 'success' | 'failed' | null
+}
+
+export function isCheckoutReturnPath(location: { pathname: string; hash: string }): boolean {
+  const hash = location.hash || ''
+  const path = location.pathname || ''
+  if (
+    hash === '#/checkout/return' ||
+    hash.startsWith('#/checkout/return?') ||
+    hash.startsWith('#/checkout/return/')
+  ) {
+    return true
+  }
+  return path === '/checkout/return' || path.startsWith('/checkout/return/')
+}
+
+export function parseCheckoutReturn(location: {
+  pathname: string
+  search: string
+  hash: string
+}): ParsedCheckoutReturn {
+  if (!isCheckoutReturnPath(location)) {
+    return { isReturn: false, orderId: null, status: null }
+  }
+
+  let queryString = ''
+  const hash = location.hash || ''
+  const hashQueryIdx = hash.indexOf('?')
+  if (hashQueryIdx >= 0) {
+    queryString = hash.slice(hashQueryIdx + 1)
+  } else if (location.search) {
+    queryString = location.search.startsWith('?') ? location.search.slice(1) : location.search
+  }
+
+  const params = new URLSearchParams(queryString)
+  const rawOrder = params.get('order')?.trim() ?? ''
+  const orderId = UUID_RE.test(rawOrder) ? rawOrder : null
+
+  const rawStatus = params.get('status')?.trim().toLowerCase() ?? ''
+  const status = rawStatus === 'success' || rawStatus === 'failed' ? rawStatus : null
+
+  return { isReturn: true, orderId, status }
+}
+
+type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+
+function getDefaultSessionStorage(): StorageLike | null {
+  try {
+    return typeof window !== 'undefined' ? window.sessionStorage : null
+  } catch {
+    return null
+  }
+}
+
+export function saveCheckoutSession(
+  data: StoredCheckout,
+  storage: StorageLike | null = getDefaultSessionStorage(),
+): void {
+  try {
+    storage?.setItem(CHECKOUT_SESSION_KEY, JSON.stringify(data))
+  } catch {
+    // Ignore storage quota/privacy-mode errors; caller keeps in-memory ref as fallback.
+  }
+}
+
+export function readCheckoutSession(
+  storage: StorageLike | null = getDefaultSessionStorage(),
+): StoredCheckout | null {
+  try {
+    const raw = storage?.getItem(CHECKOUT_SESSION_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<StoredCheckout>
+    if (
+      typeof parsed.orderId === 'string' &&
+      parsed.orderId.length > 0 &&
+      typeof parsed.orderAccessToken === 'string' &&
+      parsed.orderAccessToken.length > 0
+    ) {
+      return { orderId: parsed.orderId, orderAccessToken: parsed.orderAccessToken }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+export function clearCheckoutSession(
+  storage: StorageLike | null = getDefaultSessionStorage(),
+): void {
+  try {
+    storage?.removeItem(CHECKOUT_SESSION_KEY)
+  } catch {
+    // ignore
+  }
+}
+
+export type CheckoutCredentialsResolution =
+  | { kind: 'resume'; orderId: string; orderAccessToken: string }
+  | { kind: 'missing_session' }
+  | { kind: 'token_mismatch' }
+
+export function resolveCheckoutCredentials(
+  parsedOrderId: string | null,
+  stored: StoredCheckout | null,
+): CheckoutCredentialsResolution {
+  if (!stored?.orderId || !stored.orderAccessToken) {
+    return { kind: 'missing_session' }
+  }
+  if (parsedOrderId && stored.orderId !== parsedOrderId) {
+    return { kind: 'token_mismatch' }
+  }
+  return {
+    kind: 'resume',
+    orderId: parsedOrderId ?? stored.orderId,
+    orderAccessToken: stored.orderAccessToken,
+  }
+}
+
+export interface OrderPollHandlers {
+  getOrder: (orderId: string, token: string) => Promise<OrderStatus>
+  onPaid: (ticketCode: string) => void
+  onTerminalError: (reason: 'expired' | 'failed' | 'refund' | 'not_found') => void
+  onTimeout: () => void
+  clearSession: () => void
+  schedule: (fn: () => void, delayMs: number) => unknown
+  cancelSchedule: (handle: unknown) => void
+  intervalMs?: number
+  maxAttempts?: number
+}
+
+export function createOrderPoller(handlers: OrderPollHandlers) {
+  let activeRunId = 0
+  let timerHandle: unknown = null
+
+  const stop = () => {
+    activeRunId += 1
+    if (timerHandle !== null) {
+      handlers.cancelSchedule(timerHandle)
+      timerHandle = null
+    }
+  }
+
+  const start = (orderId: string, orderAccessToken: string, maxAttemptsOverride?: number) => {
+    if (!orderId || !orderAccessToken) return
+    stop()
+    const runId = activeRunId
+    const intervalMs = handlers.intervalMs ?? 3000
+    const maxAttempts = maxAttemptsOverride ?? handlers.maxAttempts ?? 40
+
+    const pollAttempt = async (attempt: number) => {
+      if (activeRunId !== runId) return
+      try {
+        const status = await handlers.getOrder(orderId, orderAccessToken)
+        if (activeRunId !== runId) return
+
+        if (status.status === 'paid') {
+          const firstCode = status.tickets[0]?.code
+          if (firstCode) {
+            stop()
+            handlers.clearSession()
+            handlers.onPaid(firstCode)
+            return
+          }
+        } else if (status.status === 'expired' || status.status === 'failed') {
+          stop()
+          handlers.clearSession()
+          handlers.onTerminalError(status.status)
+          return
+        } else if (status.status === 'refund_pending' || status.status === 'refunded') {
+          stop()
+          handlers.clearSession()
+          handlers.onTerminalError('refund')
+          return
+        }
+      } catch (err) {
+        if (activeRunId !== runId) return
+        if (err instanceof ApiError && (err.status === 404 || err.status === 400)) {
+          stop()
+          handlers.clearSession()
+          handlers.onTerminalError('not_found')
+          return
+        }
+        // Transient poll error; continue retrying until maxAttempts.
+      }
+
+      if (activeRunId !== runId) return
+      if (attempt >= maxAttempts) {
+        stop()
+        handlers.onTimeout()
+        return
+      }
+
+      timerHandle = handlers.schedule(() => {
+        void pollAttempt(attempt + 1)
+      }, intervalMs)
+    }
+
+    void pollAttempt(1)
+  }
+
+  return { start, stop }
+}
+
+export function buildRazorpayOptions(
+  order: CreateOrderResult,
+  onSuccess: () => void,
+  onDismiss: () => void,
+): Record<string, unknown> {
+  return {
+    key: order.razorpayKeyId,
+    order_id: order.razorpayOrderId,
+    amount: order.amountPaise,
+    currency: order.currency,
+    name: 'Boxing Entertainment League',
+    description: 'Official Event Pass',
+    callback_url: RAZORPAY_CALLBACK_URL,
+    prefill: order.prefill,
+    theme: { color: '#C5A15A' },
+    // This callback is a UX hint only. The webhook is the source of truth,
+    // so we always hand control back to the server poller.
+    handler: () => onSuccess(),
+    modal: { ondismiss: () => onDismiss() },
+  }
+}
+
 /**
  * Razorpay Checkout loader — no npm package needed.
  * Usage:
@@ -489,20 +728,7 @@ export function openRazorpay(
   return new Promise((resolve, reject) => {
     const load = () => {
       if (!window.Razorpay) return reject(new Error('Razorpay SDK failed to load'))
-      const checkout = new window.Razorpay({
-        key: order.razorpayKeyId,
-        order_id: order.razorpayOrderId,
-        amount: order.amountPaise,
-        currency: order.currency,
-        name: 'Boxing Entertainment League',
-        description: 'Official Event Pass',
-        prefill: order.prefill,
-        theme: { color: '#C5A15A' },
-        // This callback is a UX hint only. The webhook is the source of truth,
-        // so we always hand control back to the server poller.
-        handler: () => onSuccess(),
-        modal: { ondismiss: () => onDismiss() },
-      })
+      const checkout = new window.Razorpay(buildRazorpayOptions(order, onSuccess, onDismiss))
       checkout.open()
       resolve()
     }
