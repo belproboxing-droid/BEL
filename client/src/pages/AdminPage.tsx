@@ -127,6 +127,11 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
   const [passwordDraft, setPasswordDraft] = useState('')
   const [loggingIn, setLoggingIn] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
+  const [showForgotForm, setShowForgotForm] = useState(false)
+  const [forgotIdentifier, setForgotIdentifier] = useState('')
+  const [forgotSubmitting, setForgotSubmitting] = useState(false)
+  const [forgotNotice, setForgotNotice] = useState<string | null>(null)
+  const [forgotError, setForgotError] = useState<string | null>(null)
 
   const [tab, setTab] = useState<AdminTab>('overview')
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
@@ -146,6 +151,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
   const [showAddStaffForm, setShowAddStaffForm] = useState(false)
   const [staffForm, setStaffForm] = useState({
     username: '',
+    email: '',
     password: '',
     role: 'scanner' as StaffRole,
     active: true,
@@ -154,6 +160,9 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
   const [passwordTarget, setPasswordTarget] = useState<AdminStaffMember | null>(null)
   const [newPasswordDraft, setNewPasswordDraft] = useState('')
   const [savingPassword, setSavingPassword] = useState(false)
+  const [emailTarget, setEmailTarget] = useState<AdminStaffMember | null>(null)
+  const [emailDraft, setEmailDraft] = useState('')
+  const [savingEmail, setSavingEmail] = useState(false)
   const [busyStaffId, setBusyStaffId] = useState<string | null>(null)
 
   // Event form state
@@ -382,6 +391,30 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
     }
   }
 
+  const handleForgotPassword = async (e: FormEvent) => {
+    e.preventDefault()
+    const identifier = forgotIdentifier.trim()
+    if (!identifier) {
+      setForgotError('Enter your staff username or email address.')
+      return
+    }
+    setForgotSubmitting(true)
+    setForgotError(null)
+    setForgotNotice(null)
+    try {
+      const res = await api.authForgotPassword(identifier)
+      setForgotNotice(
+        res.message ||
+          'If an active staff account with an email address matches that username or email, a password reset link has been sent.',
+      )
+      setForgotIdentifier('')
+    } catch (err) {
+      setForgotError(extractErrorMessage(err, 'Unable to request password reset right now. Please try again.'))
+    } finally {
+      setForgotSubmitting(false)
+    }
+  }
+
   const handleLogout = async () => {
     try {
       await api.authLogout()
@@ -396,8 +429,10 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
     setAuditRows([])
     setStaffList([])
     setShowAddStaffForm(false)
-    setStaffForm({ username: '', password: '', role: 'scanner', active: true })
+    setStaffForm({ username: '', email: '', password: '', role: 'scanner', active: true })
     setPasswordTarget(null)
+    setEmailTarget(null)
+    setEmailDraft('')
     setNewPasswordDraft('')
     setBusyStaffId(null)
     setSelectedOrderId(null)
@@ -677,12 +712,17 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
   const handleCreateStaff = async (e: FormEvent) => {
     e.preventDefault()
     const username = staffForm.username.trim()
+    const email = staffForm.email.trim()
     const password = staffForm.password
     if (username.length < 3 || username.length > 40 || !/^[a-zA-Z0-9._-]+$/.test(username)) {
       setNotice({
         kind: 'error',
         text: 'Username must be 3–40 characters using only letters, numbers, dots, underscores, and hyphens.',
       })
+      return
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setNotice({ kind: 'error', text: 'Enter a valid email address or leave email blank.' })
       return
     }
     if (password.length < 12) {
@@ -696,12 +736,13 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
     try {
       const created = await api.createAdminStaff({
         username,
+        email: email || null,
         password,
         role: staffForm.role,
         active: staffForm.active,
       })
       setShowAddStaffForm(false)
-      setStaffForm({ username: '', password: '', role: 'scanner', active: true })
+      setStaffForm({ username: '', email: '', password: '', role: 'scanner', active: true })
       setNotice({ kind: 'success', text: `Staff account "${created.username}" (${created.role}) created.` })
       await loadStaff()
     } catch (err) {
@@ -799,6 +840,38 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
     }
   }
 
+  const handleSaveEmail = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!emailTarget) return
+    const nextEmail = emailDraft.trim()
+    if (nextEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+      setNotice({ kind: 'error', text: 'Enter a valid email address or leave blank to clear it.' })
+      return
+    }
+
+    const target = emailTarget
+    setSavingEmail(true)
+    setNotice(null)
+    try {
+      await api.updateAdminStaff(target.id, { email: nextEmail || null })
+      setEmailTarget(null)
+      setEmailDraft('')
+      setNotice({
+        kind: 'success',
+        text: nextEmail
+          ? `Updated recovery email for "${target.username}" to ${nextEmail}.`
+          : `Cleared recovery email for "${target.username}".`,
+      })
+      await loadStaff()
+    } catch (err) {
+      if (!handleUnauthorized(err)) {
+        setNotice({ kind: 'error', text: extractErrorMessage(err, 'Failed to update staff email.') })
+      }
+    } finally {
+      setSavingEmail(false)
+    }
+  }
+
   const requestDeleteStaff = (member: AdminStaffMember) => {
     setConfirmDialog({
       title: 'Delete Staff Account',
@@ -811,6 +884,10 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
           if (passwordTarget?.id === member.id) {
             setPasswordTarget(null)
             setNewPasswordDraft('')
+          }
+          if (emailTarget?.id === member.id) {
+            setEmailTarget(null)
+            setEmailDraft('')
           }
           setNotice({ kind: 'success', text: `Deleted staff account "${member.username}".` })
           await loadStaff()
@@ -897,67 +974,151 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
             </p>
           </div>
         ) : !user ? (
-          /* Login Form */
+          /* Login / Forgot Password Form */
           <div className="mx-auto mt-10 max-w-md border-2 border-[#C5A15A]/50 bg-[#191816] p-7 shadow-[0_24px_60px_rgba(0,0,0,0.85)]">
             <div className="font-heading text-xs font-bold uppercase tracking-[0.25em] text-[#C5A15A]">
               MANAGEMENT CONSOLE
             </div>
-            <h1 className="mt-2 font-display text-4xl uppercase tracking-wider text-[#F2E9D7]">
-              ADMIN SIGN IN
-            </h1>
-            <p className="mt-2 font-body text-sm text-[#A7A095]">
-              Sign in with your BEL administrator username and password.
-            </p>
+            {showForgotForm ? (
+              <>
+                <h1 className="mt-2 font-display text-4xl uppercase tracking-wider text-[#F2E9D7]">
+                  RESET PASSWORD
+                </h1>
+                <p className="mt-2 font-body text-sm text-[#A7A095]">
+                  Enter your staff username or recovery email. If an active account matches, we&apos;ll email a single-use reset link valid for 30 minutes.
+                </p>
 
-            {authError && (
-              <div className="mt-4 border border-red-500/50 bg-red-950/40 px-3.5 py-2.5 text-xs font-body text-red-200">
-                {authError}
-              </div>
+                {forgotError && (
+                  <div className="mt-4 border border-red-500/50 bg-red-950/40 px-3.5 py-2.5 text-xs font-body text-red-200">
+                    {forgotError}
+                  </div>
+                )}
+
+                {forgotNotice && (
+                  <div className="mt-4 border border-emerald-500/40 bg-emerald-950/35 px-3.5 py-2.5 text-xs font-body text-emerald-200">
+                    {forgotNotice}
+                  </div>
+                )}
+
+                <form onSubmit={(e) => void handleForgotPassword(e)} className="mt-6 space-y-4">
+                  <div>
+                    <label
+                      htmlFor="admin-forgot-identifier"
+                      className="block font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#C5A15A]"
+                    >
+                      USERNAME OR EMAIL
+                    </label>
+                    <input
+                      id="admin-forgot-identifier"
+                      type="text"
+                      autoComplete="username"
+                      maxLength={160}
+                      value={forgotIdentifier}
+                      onChange={(e) => setForgotIdentifier(e.target.value)}
+                      placeholder="username or you@belofficial.in"
+                      className="mt-1.5 w-full border border-[#C5A15A]/35 bg-[#0B0B0A] px-3.5 py-2.5 font-mono text-sm text-[#F2E9D7] focus:border-[#C5A15A] focus:outline-none"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={forgotSubmitting}
+                    className="w-full bg-[#C5A15A] py-3 font-heading text-sm font-bold uppercase tracking-[0.2em] text-[#0B0B0A] hover:bg-[#F2E9D7] disabled:opacity-50 transition-colors cursor-pointer"
+                  >
+                    {forgotSubmitting ? 'SENDING RESET LINK…' : 'SEND RESET LINK'}
+                  </button>
+                </form>
+
+                <div className="mt-4 text-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowForgotForm(false)
+                      setForgotError(null)
+                      setForgotNotice(null)
+                    }}
+                    className="font-heading text-xs font-semibold uppercase tracking-[0.18em] text-[#A7A095] hover:text-[#C5A15A] transition-colors cursor-pointer"
+                  >
+                    ← Back to Sign In
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h1 className="mt-2 font-display text-4xl uppercase tracking-wider text-[#F2E9D7]">
+                  ADMIN SIGN IN
+                </h1>
+                <p className="mt-2 font-body text-sm text-[#A7A095]">
+                  Sign in with your BEL administrator username and password.
+                </p>
+
+                {authError && (
+                  <div className="mt-4 border border-red-500/50 bg-red-950/40 px-3.5 py-2.5 text-xs font-body text-red-200">
+                    {authError}
+                  </div>
+                )}
+
+                <form onSubmit={(e) => void handleLogin(e)} className="mt-6 space-y-4">
+                  <div>
+                    <label
+                      htmlFor="admin-username"
+                      className="block font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#C5A15A]"
+                    >
+                      USERNAME
+                    </label>
+                    <input
+                      id="admin-username"
+                      type="text"
+                      autoComplete="username"
+                      value={usernameDraft}
+                      onChange={(e) => setUsernameDraft(e.target.value)}
+                      className="mt-1.5 w-full border border-[#C5A15A]/35 bg-[#0B0B0A] px-3.5 py-2.5 font-mono text-sm text-[#F2E9D7] focus:border-[#C5A15A] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="admin-password"
+                      className="block font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#C5A15A]"
+                    >
+                      PASSWORD
+                    </label>
+                    <input
+                      id="admin-password"
+                      type="password"
+                      autoComplete="current-password"
+                      value={passwordDraft}
+                      onChange={(e) => setPasswordDraft(e.target.value)}
+                      className="mt-1.5 w-full border border-[#C5A15A]/35 bg-[#0B0B0A] px-3.5 py-2.5 font-mono text-sm text-[#F2E9D7] focus:border-[#C5A15A] focus:outline-none"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loggingIn}
+                    className="w-full bg-[#C5A15A] py-3 font-heading text-sm font-bold uppercase tracking-[0.2em] text-[#0B0B0A] hover:bg-[#F2E9D7] disabled:opacity-50 transition-colors cursor-pointer"
+                  >
+                    {loggingIn ? 'SIGNING IN…' : 'SIGN IN'}
+                  </button>
+                </form>
+
+                <div className="mt-4 text-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowForgotForm(true)
+                      setAuthError(null)
+                      setForgotError(null)
+                      setForgotNotice(null)
+                      setForgotIdentifier(usernameDraft.trim())
+                    }}
+                    className="font-heading text-xs font-semibold uppercase tracking-[0.18em] text-[#A7A095] hover:text-[#C5A15A] transition-colors cursor-pointer"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+              </>
             )}
-
-            <form onSubmit={(e) => void handleLogin(e)} className="mt-6 space-y-4">
-              <div>
-                <label
-                  htmlFor="admin-username"
-                  className="block font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#C5A15A]"
-                >
-                  USERNAME
-                </label>
-                <input
-                  id="admin-username"
-                  type="text"
-                  autoComplete="username"
-                  value={usernameDraft}
-                  onChange={(e) => setUsernameDraft(e.target.value)}
-                  className="mt-1.5 w-full border border-[#C5A15A]/35 bg-[#0B0B0A] px-3.5 py-2.5 font-mono text-sm text-[#F2E9D7] focus:border-[#C5A15A] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="admin-password"
-                  className="block font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#C5A15A]"
-                >
-                  PASSWORD
-                </label>
-                <input
-                  id="admin-password"
-                  type="password"
-                  autoComplete="current-password"
-                  value={passwordDraft}
-                  onChange={(e) => setPasswordDraft(e.target.value)}
-                  className="mt-1.5 w-full border border-[#C5A15A]/35 bg-[#0B0B0A] px-3.5 py-2.5 font-mono text-sm text-[#F2E9D7] focus:border-[#C5A15A] focus:outline-none"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={loggingIn}
-                className="w-full bg-[#C5A15A] py-3 font-heading text-sm font-bold uppercase tracking-[0.2em] text-[#0B0B0A] hover:bg-[#F2E9D7] disabled:opacity-50 transition-colors cursor-pointer"
-              >
-                {loggingIn ? 'SIGNING IN…' : 'SIGN IN'}
-              </button>
-            </form>
           </div>
         ) : user.role !== 'admin' ? (
           /* Non-admin block */
@@ -1953,7 +2114,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                     <button
                       type="button"
                       onClick={() => {
-                        setStaffForm({ username: '', password: '', role: 'scanner', active: true })
+                        setStaffForm({ username: '', email: '', password: '', role: 'scanner', active: true })
                         setShowAddStaffForm((prev) => !prev)
                       }}
                       className="bg-[#C5A15A] px-4 py-2 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#0B0B0A] hover:bg-[#F2E9D7] transition-colors cursor-pointer"
@@ -1984,7 +2145,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                       <Field label="Username * (3–40 chars)">
                         <input
                           required
@@ -1994,6 +2155,17 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                           value={staffForm.username}
                           onChange={(e) => setStaffForm({ ...staffForm, username: e.target.value })}
                           placeholder="gate2"
+                          className={inputClass}
+                        />
+                      </Field>
+                      <Field label="Recovery Email (optional)">
+                        <input
+                          type="email"
+                          maxLength={160}
+                          autoComplete="email"
+                          value={staffForm.email}
+                          onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })}
+                          placeholder="staff@belofficial.in"
                           className={inputClass}
                         />
                       </Field>
@@ -2119,11 +2291,74 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                   </form>
                 )}
 
+                {emailTarget && (
+                  <form
+                    onSubmit={(e) => void handleSaveEmail(e)}
+                    className="border-2 border-[#C5A15A]/50 bg-[#191816] p-5 space-y-4"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="font-heading text-sm font-bold uppercase tracking-[0.2em] text-[#C5A15A]">
+                          Edit Recovery Email · {emailTarget.username}
+                        </h3>
+                        <p className="mt-1 font-body text-xs text-[#A7A095]">
+                          Used for Forgot Password reset links. Leave blank to clear.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEmailTarget(null)
+                          setEmailDraft('')
+                        }}
+                        className="font-mono text-xs uppercase text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+
+                    <div className="max-w-md">
+                      <Field label="Recovery Email">
+                        <input
+                          type="email"
+                          maxLength={160}
+                          autoComplete="email"
+                          value={emailDraft}
+                          onChange={(e) => setEmailDraft(e.target.value)}
+                          placeholder="staff@belofficial.in"
+                          className={inputClass}
+                        />
+                      </Field>
+                    </div>
+
+                    <div className="flex justify-end gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEmailTarget(null)
+                          setEmailDraft('')
+                        }}
+                        className="border border-white/20 px-4 py-2 font-heading text-xs font-bold uppercase tracking-wider text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={savingEmail}
+                        className="bg-[#C5A15A] px-5 py-2 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#0B0B0A] hover:bg-[#F2E9D7] disabled:opacity-50 cursor-pointer"
+                      >
+                        {savingEmail ? 'Saving…' : 'Save Email'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
                 <div className="overflow-x-auto border border-[#C5A15A]/25 bg-[#191816]">
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="border-b border-[#C5A15A]/20 font-heading uppercase tracking-wider text-[#C5A15A]">
                         <th className="p-3">Username</th>
+                        <th className="p-3">Email</th>
                         <th className="p-3">Role</th>
                         <th className="p-3">Status</th>
                         <th className="p-3">Active Sessions</th>
@@ -2134,7 +2369,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                     <tbody className="divide-y divide-white/10">
                       {staffList.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="p-6 text-center text-[#A7A095]">
+                          <td colSpan={7} className="p-6 text-center text-[#A7A095]">
                             No staff accounts found.
                           </td>
                         </tr>
@@ -2161,6 +2396,9 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                                       YOU
                                     </span>
                                   )}
+                                </td>
+                                <td className="p-3 font-mono text-[11px] text-[#A7A095]">
+                                  {member.email || <span className="opacity-50">—</span>}
                                 </td>
                                 <td className="p-3">
                                   <select
@@ -2196,8 +2434,23 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                                       type="button"
                                       disabled={rowBusy}
                                       onClick={() => {
+                                        setEmailTarget(member)
+                                        setEmailDraft(member.email ?? '')
+                                        setPasswordTarget(null)
+                                        setNewPasswordDraft('')
+                                      }}
+                                      className="border border-white/25 px-2.5 py-1 font-heading text-[11px] font-bold uppercase tracking-wider text-[#F2E9D7] hover:border-[#C5A15A] hover:text-[#C5A15A] disabled:opacity-50 cursor-pointer"
+                                    >
+                                      Email
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={rowBusy}
+                                      onClick={() => {
                                         setPasswordTarget(member)
                                         setNewPasswordDraft('')
+                                        setEmailTarget(null)
+                                        setEmailDraft('')
                                       }}
                                       className="border border-[#C5A15A]/45 px-2.5 py-1 font-heading text-[11px] font-bold uppercase tracking-wider text-[#C5A15A] hover:bg-[#C5A15A] hover:text-[#0B0B0A] disabled:opacity-50 cursor-pointer"
                                     >

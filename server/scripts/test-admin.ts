@@ -33,9 +33,12 @@ import type { TxClient } from '../src/db.js'
 interface StaffRow {
   id: string
   username: string
+  email: string | null
   password_hash: string
   role: 'admin' | 'scanner'
   active: boolean
+  reset_token_hash: string | null
+  reset_expires_at: number | null
   created_at: string
 }
 
@@ -160,6 +163,52 @@ class StubDb {
       return this.res<T>(hit ? ([{ ...hit }] as unknown as T[]) : [])
     }
 
+    // Auth: forgot-password lookup by username or email (active staff with non-empty email)
+    if (sql.startsWith('select id, username, email from staff where (lower(username) = lower($1) or lower(email) = lower($1))')) {
+      const ident = String(params[0]).toLowerCase()
+      const hit = this.staff.find(
+        (s) =>
+          s.active &&
+          s.email &&
+          s.email.trim().length > 0 &&
+          (s.username.toLowerCase() === ident || s.email.toLowerCase() === ident),
+      )
+      return this.res<T>(hit ? ([{ id: hit.id, username: hit.username, email: hit.email }] as unknown as T[]) : [])
+    }
+
+    // Auth: store password reset token hash + 30-minute expiry
+    if (sql.startsWith("update staff set reset_token_hash = $1, reset_expires_at = now() + interval '30 minutes' where id = $2")) {
+      const tokenHash = String(params[0])
+      const id = String(params[1])
+      const hit = this.staff.find((s) => s.id === id)
+      if (!hit) return this.res<T>([], 0)
+      hit.reset_token_hash = tokenHash
+      hit.reset_expires_at = Date.now() + 30 * 60 * 1000
+      return this.res<T>([], 1)
+    }
+
+    // Auth: consume single-use reset token atomically and update password
+    if (
+      sql.startsWith(
+        'update staff set password_hash = $1, reset_token_hash = null, reset_expires_at = null where reset_token_hash = $2 and reset_expires_at > now() and active = true returning id, username',
+      )
+    ) {
+      const newPasswordHash = String(params[0])
+      const tokenHash = String(params[1])
+      const hit = this.staff.find(
+        (s) =>
+          s.active &&
+          s.reset_token_hash === tokenHash &&
+          s.reset_expires_at !== null &&
+          s.reset_expires_at > Date.now(),
+      )
+      if (!hit) return this.res<T>([], 0)
+      hit.password_hash = newPasswordHash
+      hit.reset_token_hash = null
+      hit.reset_expires_at = null
+      return this.res<T>([{ id: hit.id, username: hit.username } as unknown as T], 1)
+    }
+
     // Auth: create session
     if (sql.startsWith('insert into staff_sessions')) {
       const tokenHash = String(params[0])
@@ -179,7 +228,7 @@ class StubDb {
     }
 
     // Staff management: list staff with unexpired session counts
-    if (sql.startsWith('select s.id, s.username, s.role, s.active, s.created_at, count(ss.token_hash)')) {
+    if (sql.startsWith('select s.id, s.username, s.email, s.role, s.active, s.created_at, count(ss.token_hash)')) {
       const now = Date.now()
       const rows = [...this.staff]
         .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.username.localeCompare(b.username))
@@ -191,6 +240,7 @@ class StubDb {
           return {
             id: s.id,
             username: s.username,
+            email: s.email,
             role: s.role,
             active: s.active,
             created_at: s.created_at,
@@ -214,7 +264,7 @@ class StubDb {
     }
 
     // Staff management: insert
-    if (sql.startsWith('insert into staff (username, password_hash, role, active)')) {
+    if (sql.startsWith('insert into staff (username, email, password_hash, role, active)')) {
       const username = String(params[0])
       if (this.staff.some((s) => s.username.toLowerCase() === username.toLowerCase())) {
         throw Object.assign(new Error('duplicate username'), { code: '23505' })
@@ -222,9 +272,12 @@ class StubDb {
       const row: StaffRow = {
         id: randomUUID(),
         username,
-        password_hash: String(params[1]),
-        role: params[2] as 'admin' | 'scanner',
-        active: Boolean(params[3]),
+        email: params[1] == null ? null : String(params[1]),
+        password_hash: String(params[2]),
+        role: params[3] as 'admin' | 'scanner',
+        active: Boolean(params[4]),
+        reset_token_hash: null,
+        reset_expires_at: null,
         created_at: new Date().toISOString(),
       }
       this.staff.push(row)
@@ -233,6 +286,7 @@ class StubDb {
           {
             id: row.id,
             username: row.username,
+            email: row.email,
             role: row.role,
             active: row.active,
             created_at: row.created_at,
@@ -243,7 +297,7 @@ class StubDb {
     }
 
     // Staff management: lock target + active admins FOR UPDATE
-    if (sql.startsWith('select id, username, role, active, created_at from staff where id = $1 or')) {
+    if (sql.startsWith('select id, username, email, role, active, created_at from staff where id = $1 or')) {
       this.onStaffLock?.()
       const targetId = String(params[0])
       const rows = this.staff
@@ -252,6 +306,7 @@ class StubDb {
         .map((s) => ({
           id: s.id,
           username: s.username,
+          email: s.email,
           role: s.role,
           active: s.active,
           created_at: s.created_at,
@@ -260,7 +315,42 @@ class StubDb {
     }
 
     // Staff management: update with password
-    if (sql.startsWith('update staff set username = $1, role = $2, active = $3, password_hash = $4 where id = $5')) {
+    if (
+      sql.startsWith(
+        'update staff set username = $1, email = $2, role = $3, active = $4, password_hash = $5, reset_token_hash = null, reset_expires_at = null where id = $6',
+      )
+    ) {
+      const username = String(params[0])
+      const id = String(params[5])
+      if (this.staff.some((s) => s.username.toLowerCase() === username.toLowerCase() && s.id !== id)) {
+        throw Object.assign(new Error('duplicate username'), { code: '23505' })
+      }
+      const row = this.staff.find((s) => s.id === id)
+      if (!row) return this.res<T>([], 0)
+      row.username = username
+      row.email = params[1] == null ? null : String(params[1])
+      row.role = params[2] as 'admin' | 'scanner'
+      row.active = Boolean(params[3])
+      row.password_hash = String(params[4])
+      row.reset_token_hash = null
+      row.reset_expires_at = null
+      return this.res<T>(
+        [
+          {
+            id: row.id,
+            username: row.username,
+            email: row.email,
+            role: row.role,
+            active: row.active,
+            created_at: row.created_at,
+          } as unknown as T,
+        ],
+        1,
+      )
+    }
+
+    // Staff management: update without password
+    if (sql.startsWith('update staff set username = $1, email = $2, role = $3, active = $4 where id = $5')) {
       const username = String(params[0])
       const id = String(params[4])
       if (this.staff.some((s) => s.username.toLowerCase() === username.toLowerCase() && s.id !== id)) {
@@ -269,29 +359,20 @@ class StubDb {
       const row = this.staff.find((s) => s.id === id)
       if (!row) return this.res<T>([], 0)
       row.username = username
-      row.role = params[1] as 'admin' | 'scanner'
-      row.active = Boolean(params[2])
-      row.password_hash = String(params[3])
+      row.email = params[1] == null ? null : String(params[1])
+      row.role = params[2] as 'admin' | 'scanner'
+      row.active = Boolean(params[3])
       return this.res<T>(
-        [{ id: row.id, username: row.username, role: row.role, active: row.active, created_at: row.created_at } as unknown as T],
-        1,
-      )
-    }
-
-    // Staff management: update without password
-    if (sql.startsWith('update staff set username = $1, role = $2, active = $3 where id = $4')) {
-      const username = String(params[0])
-      const id = String(params[3])
-      if (this.staff.some((s) => s.username.toLowerCase() === username.toLowerCase() && s.id !== id)) {
-        throw Object.assign(new Error('duplicate username'), { code: '23505' })
-      }
-      const row = this.staff.find((s) => s.id === id)
-      if (!row) return this.res<T>([], 0)
-      row.username = username
-      row.role = params[1] as 'admin' | 'scanner'
-      row.active = Boolean(params[2])
-      return this.res<T>(
-        [{ id: row.id, username: row.username, role: row.role, active: row.active, created_at: row.created_at } as unknown as T],
+        [
+          {
+            id: row.id,
+            username: row.username,
+            email: row.email,
+            role: row.role,
+            active: row.active,
+            created_at: row.created_at,
+          } as unknown as T,
+        ],
         1,
       )
     }
@@ -710,17 +791,23 @@ db.staff.push(
   {
     id: adminId,
     username: 'beladmin',
+    email: 'admin@belofficial.in',
     password_hash: await hashPassword('SuperStrongAdminPass123!'),
     role: 'admin',
     active: true,
+    reset_token_hash: null,
+    reset_expires_at: null,
     created_at: '2026-11-01T00:00:00.000Z',
   },
   {
     id: scannerId,
     username: 'gate1',
+    email: 'gate1@belofficial.in',
     password_hash: await hashPassword('GateScannerPass123!'),
     role: 'scanner',
     active: true,
+    reset_token_hash: null,
+    reset_expires_at: null,
     created_at: '2026-11-01T00:01:00.000Z',
   },
 )
@@ -816,13 +903,23 @@ const stubFetch: typeof fetch = async (input, init) => {
 
 const refundCalls: { paymentId: string; amountPaise: number; reason: string }[] = []
 const otpEmailsSent: { to: string | string[]; subject: string; text: string }[] = []
+const resetEmailsSent: { to: string | string[]; subject: string; html: string; text: string }[] = []
 
 const dbQuery = {
   query: db.query as unknown as typeof import('../src/db.js').pool.query,
 }
 
 const app = Fastify({ logger: false })
-await app.register(authRoutes, { prefix: '/api', db: dbQuery })
+await app.register(authRoutes, {
+  prefix: '/api',
+  db: dbQuery,
+  runInTransaction: db.runInTransaction,
+  sendEmail: async (input) => {
+    resetEmailsSent.push({ to: input.to, subject: input.subject, html: input.html, text: input.text })
+    return { ok: true, providerId: `re_reset_${resetEmailsSent.length}`, error: null }
+  },
+  publicAppUrl: 'https://www.belofficial.in',
+})
 await app.register(adminRoutes, {
   prefix: '/api',
   db: dbQuery,
@@ -1134,6 +1231,7 @@ let admin2Id = ''
     assert.deepEqual(Object.keys(row).sort(), [
       'active',
       'created_at',
+      'email',
       'id',
       'role',
       'session_count',
@@ -1507,5 +1605,230 @@ let admin2Id = ''
   assert.deepEqual(devExplicit, ['https://www.belofficial.in', 'http://localhost:5173'])
 }
 
+// --- Test 16: Staff email management via /api/admin/staff ---
+{
+  const createWithEmail = await app.inject({
+    method: 'POST',
+    url: '/api/admin/staff',
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+    payload: {
+      username: 'reset.tester',
+      email: 'reset.tester@belofficial.in',
+      password: 'InitialStaffPass!123',
+      role: 'scanner',
+      active: true,
+    },
+  })
+  assert.equal(createWithEmail.statusCode, 201, `expected 201, got ${createWithEmail.statusCode}: ${createWithEmail.body}`)
+  const created = createWithEmail.json() as { id: string; username: string; email: string | null }
+  assert.equal(created.email, 'reset.tester@belofficial.in')
+
+  // Update email
+  const patchEmail = await app.inject({
+    method: 'PATCH',
+    url: `/api/admin/staff/${created.id}`,
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+    payload: { email: 'updated.tester@belofficial.in' },
+  })
+  assert.equal(patchEmail.statusCode, 200)
+  assert.equal((patchEmail.json() as { email: string | null }).email, 'updated.tester@belofficial.in')
+
+  // List staff includes email
+  const listRes = await app.inject({
+    method: 'GET',
+    url: '/api/admin/staff',
+    headers: { cookie: adminCookie },
+  })
+  assert.equal(listRes.statusCode, 200)
+  const listed = (listRes.json() as { id: string; email: string | null }[]).find((s) => s.id === created.id)
+  assert.equal(listed?.email, 'updated.tester@belofficial.in')
+
+  // Clear email with null
+  const clearEmail = await app.inject({
+    method: 'PATCH',
+    url: `/api/admin/staff/${created.id}`,
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+    payload: { email: null },
+  })
+  assert.equal(clearEmail.statusCode, 200)
+  assert.equal((clearEmail.json() as { email: string | null }).email, null)
+
+  // Restore email for Test 17
+  const restoreEmail = await app.inject({
+    method: 'PATCH',
+    url: `/api/admin/staff/${created.id}`,
+    headers: { cookie: adminCookie, origin: VALID_ORIGIN },
+    payload: { email: 'reset.tester@belofficial.in' },
+  })
+  assert.equal(restoreEmail.statusCode, 200)
+}
+
+// --- Test 17: Staff forgot-password & reset-password flow (single-use, hashed, 30m TTL, session revocation) ---
+{
+  // Log in as reset.tester so we have an active session to verify revocation
+  const staffLogin = await app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    headers: { origin: VALID_ORIGIN },
+    payload: { username: 'reset.tester', password: 'InitialStaffPass!123' },
+  })
+  assert.equal(staffLogin.statusCode, 200)
+  const staffCookie = extractCookie(staffLogin.headers['set-cookie'])
+
+  const beforeMe = await app.inject({
+    method: 'GET',
+    url: '/api/auth/me',
+    headers: { cookie: staffCookie },
+  })
+  assert.equal(beforeMe.statusCode, 200)
+
+  // 1) CSRF origin check enforced on forgot-password & reset-password
+  const badForgotOrigin = await app.inject({
+    method: 'POST',
+    url: '/api/auth/forgot-password',
+    headers: { origin: 'https://evil.example' },
+    payload: { identifier: 'reset.tester' },
+  })
+  assert.equal(badForgotOrigin.statusCode, 403)
+  assert.equal((badForgotOrigin.json() as { error: string }).error, 'INVALID_ORIGIN')
+
+  const badResetOrigin = await app.inject({
+    method: 'POST',
+    url: '/api/auth/reset-password',
+    headers: { origin: 'https://evil.example' },
+    payload: { token: 'a'.repeat(64), password: 'BrandNewStrongPassword!99' },
+  })
+  assert.equal(badResetOrigin.statusCode, 403)
+  assert.equal((badResetOrigin.json() as { error: string }).error, 'INVALID_ORIGIN')
+
+  // 2) Unknown account returns identical generic 200 response and sends zero emails
+  const countBefore = resetEmailsSent.length
+  const unknownRes = await app.inject({
+    method: 'POST',
+    url: '/api/auth/forgot-password',
+    headers: { origin: VALID_ORIGIN },
+    payload: { identifier: 'nonexistent.user@belofficial.in' },
+  })
+  assert.equal(unknownRes.statusCode, 200)
+  assert.equal(unknownRes.headers['cache-control'], 'no-store')
+  assert.equal(resetEmailsSent.length, countBefore)
+
+  // 3) Known active staff with email returns identical generic 200 and dispatches hashed single-use token
+  const knownRes = await app.inject({
+    method: 'POST',
+    url: '/api/auth/forgot-password',
+    headers: { origin: VALID_ORIGIN },
+    payload: { identifier: 'RESET.TESTER@belofficial.in' },
+  })
+  assert.equal(knownRes.statusCode, 200)
+  assert.equal(knownRes.headers['cache-control'], 'no-store')
+  assert.deepEqual(knownRes.json(), unknownRes.json(), 'response must not reveal account existence')
+  assert.equal(resetEmailsSent.length, countBefore + 1)
+
+  const sentEmail = resetEmailsSent[resetEmailsSent.length - 1]!
+  assert.equal(sentEmail.to, 'reset.tester@belofficial.in')
+  const linkMatch = sentEmail.text.match(/https:\/\/www\.belofficial\.in\/#\/reset-password\?token=([0-9a-f]{64})/i)
+  assert.ok(linkMatch, `expected reset link in email text, got: ${sentEmail.text}`)
+  const rawToken = linkMatch[1]!
+  const expectedTokenHash = createHash('sha256').update(rawToken).digest('hex')
+
+  const staffRow = db.staff.find((s) => s.username === 'reset.tester')!
+  assert.equal(staffRow.reset_token_hash, expectedTokenHash, 'only SHA-256 hash of reset token must be stored')
+  assert.notEqual(staffRow.reset_token_hash, rawToken, 'raw reset token must never be stored')
+  assert.ok(staffRow.reset_expires_at !== null)
+  const ttlMs = staffRow.reset_expires_at - Date.now()
+  assert.ok(ttlMs > 25 * 60_000 && ttlMs <= 30 * 60_000 + 5_000, `expected ~30m expiry, got ${ttlMs}ms`)
+
+  // 4) Short password rejected
+  const shortPassRes = await app.inject({
+    method: 'POST',
+    url: '/api/auth/reset-password',
+    headers: { origin: VALID_ORIGIN },
+    payload: { token: rawToken, password: 'short' },
+  })
+  assert.equal(shortPassRes.statusCode, 400)
+  assert.equal((shortPassRes.json() as { error: string }).error, 'INVALID_BODY')
+
+  // 5) Wrong token rejected
+  const wrongTokenRes = await app.inject({
+    method: 'POST',
+    url: '/api/auth/reset-password',
+    headers: { origin: VALID_ORIGIN },
+    payload: { token: 'f'.repeat(64), password: 'BrandNewStrongPassword!99' },
+  })
+  assert.equal(wrongTokenRes.statusCode, 400)
+  assert.equal((wrongTokenRes.json() as { error: string }).error, 'INVALID_OR_EXPIRED_TOKEN')
+
+  // 6) Expired token rejected
+  staffRow.reset_expires_at = Date.now() - 1000
+  const expiredTokenRes = await app.inject({
+    method: 'POST',
+    url: '/api/auth/reset-password',
+    headers: { origin: VALID_ORIGIN },
+    payload: { token: rawToken, password: 'BrandNewStrongPassword!99' },
+  })
+  assert.equal(expiredTokenRes.statusCode, 400)
+  assert.equal((expiredTokenRes.json() as { error: string }).error, 'INVALID_OR_EXPIRED_TOKEN')
+
+  // Restore unexpired window for valid reset test
+  staffRow.reset_expires_at = Date.now() + 20 * 60_000
+
+  // 7) Valid token succeeds, clears reset columns, revokes all sessions, logs audit without secrets
+  const validResetRes = await app.inject({
+    method: 'POST',
+    url: '/api/auth/reset-password',
+    headers: { origin: VALID_ORIGIN },
+    payload: { token: rawToken, password: 'BrandNewStrongPassword!99' },
+  })
+  assert.equal(validResetRes.statusCode, 200, `expected 200, got ${validResetRes.statusCode}: ${validResetRes.body}`)
+  assert.equal(validResetRes.headers['cache-control'], 'no-store')
+  assert.equal((validResetRes.json() as { ok: boolean }).ok, true)
+  assert.equal(staffRow.reset_token_hash, null, 'reset_token_hash must be cleared after single use')
+  assert.equal(staffRow.reset_expires_at, null, 'reset_expires_at must be cleared after single use')
+
+  // Old session cookie MUST be invalidated
+  const afterMe = await app.inject({
+    method: 'GET',
+    url: '/api/auth/me',
+    headers: { cookie: staffCookie },
+  })
+  assert.equal(afterMe.statusCode, 401, 'existing staff sessions must be revoked on password reset')
+
+  // Audit entry recorded without secrets
+  const resetAudit = db.auditLogs.find((a) => a.action === 'staff.password_reset' && a.entity_id === staffRow.id)
+  assert.ok(resetAudit, 'expected staff.password_reset audit log')
+  const auditSerialized = JSON.stringify(resetAudit.meta ?? {})
+  assert.equal(auditSerialized.includes('BrandNewStrongPassword!99'), false)
+  assert.equal(auditSerialized.includes(rawToken), false)
+  assert.equal(auditSerialized.includes(expectedTokenHash), false)
+
+  // 8) Replaying the same token fails (single-use)
+  const replayRes = await app.inject({
+    method: 'POST',
+    url: '/api/auth/reset-password',
+    headers: { origin: VALID_ORIGIN },
+    payload: { token: rawToken, password: 'AnotherStrongPassword!88' },
+  })
+  assert.equal(replayRes.statusCode, 400)
+  assert.equal((replayRes.json() as { error: string }).error, 'INVALID_OR_EXPIRED_TOKEN')
+
+  // 9) Old password rejected; new password logs in cleanly
+  const oldLoginRes = await app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    headers: { origin: VALID_ORIGIN },
+    payload: { username: 'reset.tester', password: 'InitialStaffPass!123' },
+  })
+  assert.equal(oldLoginRes.statusCode, 401)
+
+  const newLoginRes = await app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    headers: { origin: VALID_ORIGIN },
+    payload: { username: 'reset.tester', password: 'BrandNewStrongPassword!99' },
+  })
+  assert.equal(newLoginRes.statusCode, 200)
+}
+
 await app.close()
-console.log('ALL ADMIN, EMAIL, RECOVERY, STAFF & SECURITY TESTS PASSED (15/15)')
+console.log('ALL ADMIN, EMAIL, RECOVERY, STAFF & SECURITY TESTS PASSED (17/17)')

@@ -142,8 +142,17 @@ const StaffPasswordSchema = z
   .min(12, 'Password must be at least 12 characters')
   .max(256, 'Password must be at most 256 characters')
 
+const StaffEmailSchema = z
+  .union([
+    z.string().trim().email('Enter a valid email address').max(160, 'Email must be at most 160 characters'),
+    z.literal(''),
+    z.null(),
+  ])
+  .transform((value) => (value && value.trim().length > 0 ? value.trim() : null))
+
 const CreateStaffBody = z.object({
   username: StaffUsernameSchema,
+  email: StaffEmailSchema.optional().default(null),
   password: StaffPasswordSchema,
   role: StaffRoleEnum,
   active: z.boolean().default(true),
@@ -152,6 +161,7 @@ const CreateStaffBody = z.object({
 const UpdateStaffBody = z
   .object({
     username: StaffUsernameSchema.optional(),
+    email: StaffEmailSchema.optional(),
     password: StaffPasswordSchema.optional(),
     role: StaffRoleEnum.optional(),
     active: z.boolean().optional(),
@@ -1671,6 +1681,7 @@ export const adminRoutes: FastifyPluginAsync<AdminRouteDeps> = async (app, opts)
   interface StaffRowDb {
     id: string
     username: string
+    email: string | null
     role: StaffRole
     active: boolean
     created_at: string
@@ -1681,7 +1692,7 @@ export const adminRoutes: FastifyPluginAsync<AdminRouteDeps> = async (app, opts)
     targetId: string,
   ): Promise<{ target: StaffRowDb; activeAdmins: number }> {
     const { rows: lockedRows } = await tx.query<StaffRowDb>(
-      `select id, username, role, active, created_at
+      `select id, username, email, role, active, created_at
          from staff
         where id = $1 or (role = 'admin' and active = true)
         order by id
@@ -1711,7 +1722,7 @@ export const adminRoutes: FastifyPluginAsync<AdminRouteDeps> = async (app, opts)
     reply.header('cache-control', 'no-store')
 
     const { rows } = await db.query<StaffRowDb & { session_count: number }>(
-      `select s.id, s.username, s.role, s.active, s.created_at,
+      `select s.id, s.username, s.email, s.role, s.active, s.created_at,
               count(ss.token_hash) filter (where ss.expires_at > now())::int as session_count
          from staff s
          left join staff_sessions ss on ss.staff_id = s.id
@@ -1722,6 +1733,7 @@ export const adminRoutes: FastifyPluginAsync<AdminRouteDeps> = async (app, opts)
     return rows.map((row) => ({
       id: row.id,
       username: row.username,
+      email: row.email ?? null,
       role: row.role,
       active: row.active,
       created_at: row.created_at,
@@ -1735,7 +1747,7 @@ export const adminRoutes: FastifyPluginAsync<AdminRouteDeps> = async (app, opts)
       return reply.code(400).send({ error: 'INVALID_BODY', issues: sanitizeZodIssues(parsed.error.issues) })
     }
 
-    const { username, password, role, active } = parsed.data
+    const { username, email, password, role, active } = parsed.data
     const actor = request.staff!
     const passwordHash = await hashPassword(password)
 
@@ -1747,10 +1759,10 @@ export const adminRoutes: FastifyPluginAsync<AdminRouteDeps> = async (app, opts)
         }
 
         const { rows } = await tx.query<StaffRowDb>(
-          `insert into staff (username, password_hash, role, active)
-           values ($1, $2, $3, $4)
-           returning id, username, role, active, created_at`,
-          [username, passwordHash, role, active],
+          `insert into staff (username, email, password_hash, role, active)
+           values ($1, $2, $3, $4, $5)
+           returning id, username, email, role, active, created_at`,
+          [username, email, passwordHash, role, active],
         )
         const row = rows[0]!
 
@@ -1761,6 +1773,7 @@ export const adminRoutes: FastifyPluginAsync<AdminRouteDeps> = async (app, opts)
           entityId: row.id,
           meta: {
             username: row.username,
+            email: row.email,
             role: row.role,
             active: row.active,
           },
@@ -1773,6 +1786,7 @@ export const adminRoutes: FastifyPluginAsync<AdminRouteDeps> = async (app, opts)
       return reply.code(201).send({
         id: created.id,
         username: created.username,
+        email: created.email ?? null,
         role: created.role,
         active: created.active,
         created_at: created.created_at,
@@ -1838,6 +1852,7 @@ export const adminRoutes: FastifyPluginAsync<AdminRouteDeps> = async (app, opts)
           }
 
           const nextUsername = body.username ?? target.username
+          const nextEmail = body.email !== undefined ? body.email : target.email
           const nextRole = body.role ?? target.role
           const nextActive = body.active ?? target.active
 
@@ -1845,17 +1860,18 @@ export const adminRoutes: FastifyPluginAsync<AdminRouteDeps> = async (app, opts)
             passwordHash !== undefined
               ? await tx.query<StaffRowDb>(
                   `update staff
-                      set username = $1, role = $2, active = $3, password_hash = $4
-                    where id = $5
-                    returning id, username, role, active, created_at`,
-                  [nextUsername, nextRole, nextActive, passwordHash, target.id],
+                      set username = $1, email = $2, role = $3, active = $4, password_hash = $5,
+                          reset_token_hash = null, reset_expires_at = null
+                    where id = $6
+                    returning id, username, email, role, active, created_at`,
+                  [nextUsername, nextEmail, nextRole, nextActive, passwordHash, target.id],
                 )
               : await tx.query<StaffRowDb>(
                   `update staff
-                      set username = $1, role = $2, active = $3
-                    where id = $4
-                    returning id, username, role, active, created_at`,
-                  [nextUsername, nextRole, nextActive, target.id],
+                      set username = $1, email = $2, role = $3, active = $4
+                    where id = $5
+                    returning id, username, email, role, active, created_at`,
+                  [nextUsername, nextEmail, nextRole, nextActive, target.id],
                 )
 
           const updated = updateRes.rows[0]!
@@ -1885,6 +1901,7 @@ export const adminRoutes: FastifyPluginAsync<AdminRouteDeps> = async (app, opts)
             entityId: updated.id,
             meta: {
               username: updated.username,
+              email: updated.email,
               role: updated.role,
               active: updated.active,
               passwordReset: Boolean(body.password),
@@ -1896,6 +1913,7 @@ export const adminRoutes: FastifyPluginAsync<AdminRouteDeps> = async (app, opts)
           return {
             id: updated.id,
             username: updated.username,
+            email: updated.email ?? null,
             role: updated.role,
             active: updated.active,
             created_at: updated.created_at,

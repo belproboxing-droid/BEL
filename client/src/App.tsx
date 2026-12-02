@@ -22,10 +22,11 @@ import RoundSignalTransition, {
 const ScanPage = lazy(() => import('./pages/ScanPage'))
 const AdminPage = lazy(() => import('./pages/AdminPage'))
 const RecoverPage = lazy(() => import('./pages/RecoverPage'))
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'))
 
 gsap.registerPlugin(ScrollTrigger)
 
-type AppRoute = 'home' | 'tickets' | 'ticket' | 'scan' | 'admin' | 'recover'
+type AppRoute = 'home' | 'tickets' | 'ticket' | 'scan' | 'admin' | 'recover' | 'reset-password'
 
 function isTicketRoute(): boolean {
   const hash = window.location.hash
@@ -56,12 +57,20 @@ function resolveRoute(): AppRoute {
   if (hash === '#/scan' || hash.startsWith('#/scan/') || hash.startsWith('#/scan?')) return 'scan'
   if (hash === '#/admin' || hash.startsWith('#/admin/') || hash.startsWith('#/admin?')) return 'admin'
   if (hash === '#/recover' || hash.startsWith('#/recover/') || hash.startsWith('#/recover?')) return 'recover'
+  if (
+    hash === '#/reset-password' ||
+    hash.startsWith('#/reset-password/') ||
+    hash.startsWith('#/reset-password?')
+  ) {
+    return 'reset-password'
+  }
   if (hash === '#top') return 'home'
   if (isTicketRoute()) return 'tickets'
   if (path === '/t' || path.startsWith('/t/')) return 'ticket'
   if (path === '/scan' || path.startsWith('/scan/')) return 'scan'
   if (path === '/admin' || path.startsWith('/admin/')) return 'admin'
   if (path === '/recover' || path.startsWith('/recover/')) return 'recover'
+  if (path === '/reset-password' || path.startsWith('/reset-password/')) return 'reset-password'
   return 'home'
 }
 
@@ -262,7 +271,9 @@ export default function App() {
               ? 'Admin Dashboard | Boxing Entertainment League (BEL)'
               : route === 'recover'
                 ? 'Recover Your Passes | Boxing Entertainment League (BEL)'
-                : 'Boxing Entertainment League (BEL) | Official Website'
+                : route === 'reset-password'
+                  ? 'Reset Password | Boxing Entertainment League (BEL)'
+                  : 'Boxing Entertainment League (BEL) | Official Website'
     const description =
       route === 'tickets'
         ? 'Book official passes for Boxing Entertainment League (BEL) Season 1 events — Inauguration, New Year Party, Training Camp, 6-City Selection Tour, and Grand Finale.'
@@ -341,6 +352,16 @@ export default function App() {
           }
         >
           <RecoverPage onNavigateHome={navigateToHome} />
+        </Suspense>
+      ) : route === 'reset-password' ? (
+        <Suspense
+          fallback={
+            <div className="min-h-screen bg-[#0B0B0A] text-[#F2E9D7] flex items-center justify-center font-heading text-sm font-bold uppercase tracking-[0.2em]">
+              Loading Password Reset…
+            </div>
+          }
+        >
+          <ResetPasswordPage onNavigateHome={navigateToHome} />
         </Suspense>
       ) : (
         <div className="relative min-h-screen bg-[#0B0B0A] text-[#F2E9D7] selection:bg-[#C5A15A] selection:text-[#0B0B0A]">

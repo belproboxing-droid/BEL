@@ -84,6 +84,7 @@ export interface StaffUser {
 export interface AdminStaffMember {
   id: string
   username: string
+  email: string | null
   role: StaffRole
   active: boolean
   created_at: string
@@ -92,6 +93,7 @@ export interface AdminStaffMember {
 
 export interface CreateAdminStaffInput {
   username: string
+  email?: string | null
   password: string
   role: StaffRole
   active?: boolean
@@ -375,6 +377,16 @@ export const api = {
     }),
   authLogout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
   authMe: () => request<StaffUser>('/auth/me'),
+  authForgotPassword: (identifier: string) =>
+    request<{ ok: boolean; message: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ identifier }),
+    }),
+  authResetPassword: (token: string, password: string) =>
+    request<{ ok: boolean; message: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, password }),
+    }),
 
   // Gate Scanner (admin + scanner)
   scanTicket: (code: string) =>
