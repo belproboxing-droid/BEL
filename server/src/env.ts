@@ -75,7 +75,7 @@ const EnvSchema = z
     RESEND_API_KEY: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
     EMAIL_FROM: z.preprocess(
       emptyToUndefined,
-      z.string().trim().min(3).default('BEL Tickets <tickets@belofficial.in>'),
+      z.string().trim().min(3).default('BEL Tickets <contact@belofficial.in>'),
     ),
   })
   .transform((data, ctx) => {
