@@ -11,6 +11,7 @@ import { webhookRoutes } from './routes/webhooks.js'
 import { ticketRoutes } from './routes/tickets.js'
 import { adminRoutes } from './routes/admin.js'
 import { authRoutes } from './routes/auth.js'
+import { contactRoutes } from './routes/contact.js'
 import { recoverRoutes } from './routes/recover.js'
 import { startExpiryJob } from './jobs/expiry.js'
 
@@ -79,6 +80,7 @@ await app.register(eventRoutes, { prefix: '/api' })
 await app.register(orderRoutes, { prefix: '/api' })
 await app.register(ticketRoutes, { prefix: '/api' })
 await app.register(authRoutes, { prefix: '/api' })
+await app.register(contactRoutes, { prefix: '/api' })
 await app.register(recoverRoutes, { prefix: '/api' })
 await app.register(adminRoutes, { prefix: '/api' })
 await app.register(webhookRoutes)

@@ -23,6 +23,8 @@ export interface EmailDeliveryResult {
 }
 
 export interface TransactionalEmailInput {
+  replyTo?: string
+  idempotencyKey?: string
   to: string | string[]
   subject: string
   html: string
@@ -35,7 +37,7 @@ export interface TransactionalEmailResult {
   error: string | null
 }
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -75,7 +77,7 @@ function formatIstDate(iso: string): string {
  */
 export async function sendTransactionalEmail(
   input: TransactionalEmailInput,
-  opts: Pick<EmailSendOptions, 'fetchFn' | 'apiKey' | 'emailFrom'> = {},
+  opts: Pick<EmailSendOptions, 'fetchFn' | 'apiKey' | 'emailFrom'> & { signal?: AbortSignal } = {},
 ): Promise<TransactionalEmailResult> {
   const apiKey = opts.apiKey !== undefined ? opts.apiKey : env.resendApiKey
   const from = opts.emailFrom ?? env.emailFrom
@@ -101,13 +103,16 @@ export async function sendTransactionalEmail(
   try {
     const response = await fetchFn(RESEND_API_URL, {
       method: 'POST',
+      signal: opts.signal,
       headers: {
+        ...(input.idempotencyKey ? { 'Idempotency-Key': input.idempotencyKey } : {}),
         authorization: `Bearer ${apiKey}`,
         'content-type': 'application/json',
       },
       body: JSON.stringify({
         from,
         to: recipients,
+        reply_to: input.replyTo,
         subject: input.subject,
         html: input.html,
         text: input.text,

@@ -357,6 +357,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  submitContact: (input: { name: string; email: string; category: string; message: string; website: string }) =>
+    request<{ accepted: boolean }>('/contact', {
+      method: 'POST',
+      body: JSON.stringify(input),
+      signal: AbortSignal.timeout(15_000),
+    }),
   salesStatus: () => request<{ open: boolean }>('/sales-status', {
     cache: 'no-store',
     signal: AbortSignal.timeout(4000),

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { api, ApiError } from '../lib/api'
 import { ScrollTypeSection, ScrollTypeText } from './ScrollTypeReveal'
 import belLogo from '../assets/images/bel-logo.webp'
 
@@ -6,11 +7,38 @@ const categories = ['FRANCHISE', 'SPONSORSHIP', 'SCOUTING', 'MEDIA', 'VIP HOSPIT
 
 export default function Contact() {
   const [selectedCat, setSelectedCat] = useState('FRANCHISE')
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const [sending, setSending] = useState(false)
+  const [notice, setNotice] = useState('')
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    const body = String(form.get('message')).trim() + '\n\n' + String(form.get('name')).trim()
-    window.location.href = `mailto:boxingentertainmentleague@gmail.com?subject=${encodeURIComponent('BEL ' + selectedCat)}&body=${encodeURIComponent(body)}`
+    if (sending) return
+    const form = event.currentTarget
+    const data = new FormData(form)
+    const field = (key: string) => String(data.get(key) ?? '').trim()
+    setSending(true)
+    setNotice('')
+    try {
+      const result = await api.submitContact({
+        name: field('name'),
+        email: field('email'),
+        category: selectedCat,
+        message: field('message'),
+        website: field('website'),
+      })
+      if (result?.accepted !== true) throw new Error('Unconfirmed submission')
+      form.reset()
+      setNotice('Message sent. Thank you for contacting BEL.')
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 429) {
+        setNotice('Too many attempts. Please wait a minute and try again.')
+      } else if (error instanceof ApiError && error.status === 400) {
+        setNotice('Please check your name, email address and message, then try again.')
+      } else {
+        setNotice('We couldn’t confirm your message was sent. Please retry or use the email address listed here.')
+      }
+    } finally {
+      setSending(false)
+    }
   }
   return (
     <ScrollTypeSection
@@ -140,43 +168,73 @@ export default function Contact() {
             </span>
 
             <div className="flex flex-wrap gap-2 mb-5">
-              {categories.map((cat) => <button key={cat} type="button" onClick={() => setSelectedCat(cat)} className={`px-3 py-1 font-heading text-[10px] sm:text-[11px] tracking-[0.18em] uppercase cursor-pointer ${selectedCat === cat ? 'bel-btn-gold font-semibold' : 'bel-btn-black'}`}><span>{cat}</span></button>)}
-            </div>
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                  <input
-                    type="text"
-                    required
-                    name="name"
-                    aria-label="Your name"
-                    maxLength={80}
-                    placeholder="Your Name"
-                    className="w-full bg-[#0B0B0A] border border-white/10 focus:border-[#C5A15A] px-4 py-3 font-body text-xs sm:text-sm text-[#F2E9D7] placeholder-[#A7A095]/40 outline-none transition-colors"
-                  />
-                </div>
-
-                <div>
-                  <textarea
-                    rows={4}
-                    required
-                    name="message"
-                    aria-label="Your message"
-                    maxLength={1000}
-                    placeholder="Your Message"
-                    className="w-full bg-[#0B0B0A] border border-white/10 focus:border-[#C5A15A] px-4 py-3 font-body text-xs sm:text-sm text-[#F2E9D7] placeholder-[#A7A095]/40 outline-none transition-colors resize-none"
-                  />
-                </div>
-
+              {categories.map((cat) => (
                 <button
-                  type="submit"
-                  className="bel-btn-gold w-full py-3.5 font-heading text-xs tracking-[0.24em] font-semibold uppercase cursor-pointer"
+                  key={cat}
+                  type="button"
+                  aria-pressed={selectedCat === cat}
+                  disabled={sending}
+                  onClick={() => { setSelectedCat(cat); setNotice('') }}
+                  className={`px-3 py-1 font-heading text-[10px] sm:text-[11px] tracking-[0.18em] uppercase cursor-pointer ${selectedCat === cat ? 'bel-btn-gold font-semibold' : 'bel-btn-black'}`}
                 >
-                  <span>OPEN EMAIL DRAFT →</span>
+                  <span>{cat}</span>
                 </button>
-                <p className="font-body text-xs text-[#A7A095]">
-                  Send the draft in your email app. If it doesn’t open, email boxingentertainmentleague@gmail.com.
-                </p>
-              </form>
+              ))}
+            </div>
+            <form onSubmit={handleSubmit} onInput={() => setNotice('')} className="space-y-4">
+              <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="sr-only" />
+              <div>
+                <input
+                  type="text"
+                  required
+                  readOnly={sending}
+                  autoComplete="name"
+                  name="name"
+                  aria-label="Your name"
+                  maxLength={80}
+                  placeholder="Your Name"
+                  className="w-full bg-[#0B0B0A] border border-white/10 focus:border-[#C5A15A] focus-visible:ring-1 focus-visible:ring-[#C5A15A] px-4 py-3 font-body text-xs sm:text-sm text-[#F2E9D7] placeholder-[#A7A095]/40 outline-none transition-colors"
+                />
+              </div>
+
+              <div>
+                <input
+                  type="email"
+                  required
+                  readOnly={sending}
+                  autoComplete="email"
+                  name="email"
+                  aria-label="Your email address"
+                  maxLength={254}
+                  placeholder="Your Email"
+                  className="w-full bg-[#0B0B0A] border border-white/10 focus:border-[#C5A15A] focus-visible:ring-1 focus-visible:ring-[#C5A15A] px-4 py-3 font-body text-xs sm:text-sm text-[#F2E9D7] placeholder-[#A7A095]/40 outline-none transition-colors"
+                />
+              </div>
+
+              <div>
+                <textarea
+                  rows={4}
+                  required
+                  readOnly={sending}
+                  name="message"
+                  aria-label="Your message"
+                  maxLength={1000}
+                  placeholder="Your Message"
+                  className="w-full bg-[#0B0B0A] border border-white/10 focus:border-[#C5A15A] focus-visible:ring-1 focus-visible:ring-[#C5A15A] px-4 py-3 font-body text-xs sm:text-sm text-[#F2E9D7] placeholder-[#A7A095]/40 outline-none transition-colors resize-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={sending}
+                className="bel-btn-gold w-full py-3.5 font-heading text-xs tracking-[0.24em] font-semibold uppercase cursor-pointer"
+              >
+                <span>{sending ? 'SENDING…' : 'SEND MESSAGE →'}</span>
+              </button>
+              <p role="status" className="min-h-4 font-body text-xs text-[#E2C37E]">
+                {sending ? 'Sending your message…' : notice}
+              </p>
+            </form>
           </div>
         </div>
       </div>
