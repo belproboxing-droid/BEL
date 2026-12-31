@@ -10,6 +10,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { QueryResult, QueryResultRow } from 'pg'
 
 // Provide dummy env vars before importing modules that validate env at boot.
+process.env.TICKET_SALES_OPEN = 'true' // This isolated suite exercises successful reservations.
 process.env.DATABASE_URL = 'postgresql://localhost:5432/bel_test'
 process.env.RAZORPAY_KEY_ID = 'rzp_test_stub'
 process.env.RAZORPAY_KEY_SECRET = 'stub_key_secret'

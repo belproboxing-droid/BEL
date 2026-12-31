@@ -145,7 +145,7 @@ export default function Tickets() {
             start={0.50}
             end={0.90}
           >
-            Official passes for all 3 Season 1 championship events are now live. Choose your event and reserve your ringside seat.
+            Explore all 3 Season 1 championship events and choose your ringside experience.
           </ScrollTypeText>
 
           {/* CTA & Stat Strip: Directly in the space to the right of the bell */}

@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+html:has(dialog[aria-labelledby="sales-title"][open]) { overflow: hidden; }
+
 @theme {
   /* User-defined 7-Color Palette */
   --color-arena-black: #0B0B0A;

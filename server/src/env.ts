@@ -106,6 +106,8 @@ if (!parsed.success) {
 }
 
 export const env = {
+  // Only an explicit operator action can open sales. Never infer it from time or event inventory.
+  salesOpen: process.env.TICKET_SALES_OPEN === 'true',
   port: parsed.data.PORT,
   databaseUrl: parsed.data.DATABASE_URL,
   razorpayKeyId: parsed.data.RAZORPAY_KEY_ID,

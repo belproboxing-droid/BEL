@@ -963,7 +963,9 @@ function formatCreateOrderError(err: unknown): string {
 
 export default function TicketsPage({
   onNavigateHome,
+  onSalesClosed,
 }: {
+  onSalesClosed?: () => void
   onNavigateHome?: () => void
 } = {}) {
   const [events, setEvents] = useState<EventDto[]>([])
@@ -1315,6 +1317,10 @@ export default function TicketsPage({
       }
     } catch (err) {
       setCheckoutPhase('form')
+      if (err instanceof ApiError && err.code === 'SALES_CLOSED' && onSalesClosed) {
+        onSalesClosed()
+        return
+      }
       setCheckoutError(formatCreateOrderError(err))
     }
   }

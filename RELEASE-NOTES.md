@@ -2,6 +2,12 @@
 
 **Hold live sales.** The current www homepage, API health and eight-event catalogue returned 200. Vercel returned 404 for /tickets, /scan, /admin, /recover, /reset-password and /api/events. The deployed API returned 404 for /ready. Confirm the CA configuration and readiness on Railway. No deployment or production writes were made.
 
+## Marketing launch and ticket sales
+
+Deploy the API first with `TICKET_SALES_OPEN=false`. Wait for all old instances to drain. Check `/ready` returns 200 and `/api/sales-status` returns `{"open":false}`. Confirm a POST with an empty JSON object to `/api/orders` returns 403 `SALES_CLOSED` before public cutover. An empty object cannot create a reservation. Verify the modal and recovery on the deployed site. Keep the gated API in place during frontend rollback.
+
+At or after 00:00 IST on 1 January 2027, only after payment and delivery checks pass, set `TICKET_SALES_OPEN=true` on the API and roll out the change. Verify status and ticket access. There is no timed activation or frontend rebuild. To pause, set false and complete the API rollout. Existing checkouts, signed webhooks, pass lookup and recovery remain independent of new reservations.
+
 ## Release candidate
 
 - Supabase passed TLS 1.3 certificate and hostname verification from the local server using the project CA. A read-only transaction confirmed all 11 expected tables, 87 checked columns, required indexes, inventory view, capacity constraint and refund status support. No browser-role grants were found on the checked objects. The transaction rolled back without migrations or data changes.
@@ -20,6 +26,7 @@ git diff --check
 (cd server && npm ci --include=dev && npm run typecheck && npm run build &&
   node --import tsx scripts/test-webhooks.ts &&
   node --import tsx scripts/test-checkout-return.ts &&
+  node --import tsx scripts/test-checkout-return.ts --open &&
   node --import tsx scripts/test-admin.ts)
 (cd client && npm ci --include=dev && VITE_API_URL=https://api.belofficial.in npm run build)
 ```

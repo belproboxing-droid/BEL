@@ -14,7 +14,7 @@ import Contact from './components/Contact'
 import Footer from './components/Footer'
 import TicketsPage from './pages/TicketsPage'
 import TicketPage from './pages/TicketPage'
-import { isCheckoutReturnPath } from './lib/api'
+import { api, isCheckoutReturnPath } from './lib/api'
 import RoundSignalTransition, {
   type RoundSignalTransitionHandle,
 } from './components/RoundSignalTransition'
@@ -32,7 +32,8 @@ function isTicketRoute(): boolean {
   const hash = window.location.hash
   return (
     hash.startsWith('#/tickets') ||
-    window.location.pathname === '/tickets' ||
+    /^#\/checkout(?:[/?]|$)/.test(hash) ||
+    /^\/(tickets|checkout)(?:\/|$)/.test(window.location.pathname) ||
     isCheckoutReturnPath(window.location)
   )
 }
@@ -74,14 +75,47 @@ function resolveRoute(): AppRoute {
 }
 
 export default function App() {
-  const [route, setRoute] = useState<AppRoute>(() => resolveRoute())
+  const [route, setRoute] = useState<AppRoute>(() => {
+    const initial = resolveRoute()
+    return initial === 'tickets' ? 'home' : initial
+  })
+  const [request, setRequest] = useState<{ hash?: string } | null>(() =>
+    resolveRoute() === 'tickets' ? {} : null,
+  )
+  const dialog = useRef<HTMLDialogElement>(null)
+  const trigger = useRef<HTMLElement | null>(null)
   const [ticketCode, setTicketCode] = useState<string>(() => extractTicketCode())
   const transitionRef = useRef<RoundSignalTransitionHandle>(null)
   const isTransitioningRef = useRef(false)
   const lenisRef = useRef<Lenis | null>(null)
 
-  // Navigate to Tickets page with Round Signal Transition
-  const navigateToTickets = (targetHash = '#/tickets') => {
+  const showClosed = () => {
+    if (resolveRoute() === 'tickets') window.history.replaceState(null, '', '/')
+    setRoute('home')
+    dialog.current?.showModal()
+  }
+
+  // Read the server switch on every entry, including links opened before midnight.
+  useEffect(() => {
+    if (!request) return
+    let cancelled = false
+    const location = window.location.href
+    void api.salesStatus().catch(() => null).then((status) => {
+      if (cancelled || location !== window.location.href) return
+      setRequest(null)
+      if (status?.open !== true) {
+        showClosed()
+      } else if (request.hash) {
+        navigateToTickets(request.hash)
+      } else {
+        setRoute('tickets')
+        window.scrollTo(0, 0)
+      }
+    })
+    return () => { cancelled = true }
+  }, [request])
+
+  const navigateToTickets = (targetHash: string) => {
     if (isTransitioningRef.current) return
     isTransitioningRef.current = true
 
@@ -140,7 +174,8 @@ export default function App() {
       // Navigate to Tickets page with Round Signal Transition
       if (href.startsWith('#/tickets')) {
         e.preventDefault()
-        navigateToTickets(href)
+        trigger.current = target
+        setRequest({ hash: href })
         return
       }
 
@@ -240,8 +275,9 @@ export default function App() {
       if (isTransitioningRef.current) return
 
       const nextRoute = resolveRoute()
-      if (nextRoute === 'tickets' && route === 'home') {
-        navigateToTickets(window.location.hash || '#/tickets')
+      if (nextRoute === 'tickets') {
+        trigger.current = null
+        setRequest({})
       } else if (nextRoute === 'home' && route === 'tickets') {
         navigateToHome()
       } else if (nextRoute !== route || nextRoute === 'ticket') {
@@ -343,8 +379,48 @@ export default function App() {
   return (
     <>
       <RoundSignalTransition ref={transitionRef} />
+      <dialog
+        ref={dialog}
+        aria-labelledby="sales-title"
+        aria-describedby="sales-date"
+        data-lenis-prevent=""
+        onClose={() => {
+          const previous = trigger.current
+          trigger.current = null
+          const fallback = document.querySelector<HTMLElement>('button[aria-label="Open navigation menu"], #top a')
+          if (previous?.isConnected && !previous.closest('[aria-hidden="true"]')) previous.focus()
+          else if (document.activeElement === document.body) fallback?.focus({ preventScroll: true })
+        }}
+        className="fixed inset-0 m-auto max-h-[90dvh] w-[min(92vw,30rem)] overflow-y-auto overscroll-contain border border-[#C5A15A]/70 bg-[#0B0B0A] p-0 text-center text-[#F2E9D7] shadow-2xl backdrop:bg-black/80 backdrop:backdrop-blur-sm"
+      >
+        <div className="border-t-4 border-[#C5A15A] px-6 py-9 sm:px-10 sm:py-12">
+          <div className="flex items-center justify-center gap-3 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#E2C37E]">
+            <span className="h-px w-7 bg-[#C5A15A]" />
+            Tickets opening soon
+            <span className="h-px w-7 bg-[#C5A15A]" />
+          </div>
+          <h2 id="sales-title" className="mt-6 font-display text-[clamp(1.9rem,10vw,3.25rem)] leading-[0.96]">
+            THE COUNTDOWN <span className="block text-[#E2C37E]">IS ON.</span>
+          </h2>
+          <p id="sales-date" className="mt-5 font-body text-base leading-relaxed">
+            Tickets go live on <strong>January 1 at 12:00 AM IST.</strong>{' '}
+            <span className="block">Get ready to be ringside.</span>
+          </p>
+          <form method="dialog" className="mt-7">
+            <button className="min-h-12 w-full cursor-pointer bg-[#C5A15A] font-heading text-sm font-bold uppercase tracking-[0.16em] text-[#0B0B0A] hover:bg-[#E2C37E] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
+              Close
+            </button>
+          </form>
+          <a
+            href="/recover"
+            className="mt-2 inline-flex min-h-11 items-center font-body text-sm text-[#E2C37E] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          >
+            Recover an existing pass
+          </a>
+        </div>
+      </dialog>
       {route === 'tickets' ? (
-        <TicketsPage onNavigateHome={navigateToHome} />
+        <TicketsPage onNavigateHome={navigateToHome} onSalesClosed={showClosed} />
       ) : route === 'ticket' ? (
         <TicketPage code={ticketCode} onNavigateHome={navigateToHome} />
       ) : route === 'scan' ? (

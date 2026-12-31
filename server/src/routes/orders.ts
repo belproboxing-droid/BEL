@@ -132,6 +132,11 @@ export const orderRoutes: FastifyPluginAsync<OrderRouteDeps> = async (app, opts)
   const verifyCheckoutSignature = opts.isValidCheckoutSignature ?? isValidCheckoutSignature
   const publicAppUrl = (opts.publicAppUrl ?? env.publicAppUrl).replace(/\/+$/, '')
 
+  app.get('/sales-status', async (_request, reply) => {
+    reply.header('cache-control', 'no-store')
+    return { open: env.salesOpen }
+  })
+
   // Razorpay Checkout posts application/x-www-form-urlencoded to callback_url.
   app.addContentTypeParser(
     'application/x-www-form-urlencoded',
@@ -155,6 +160,12 @@ export const orderRoutes: FastifyPluginAsync<OrderRouteDeps> = async (app, opts)
   app.post(
     '/orders',
     {
+      // Gate only new bookings, before parsing the buyer or contacting Postgres/Razorpay.
+      onRequest: async (_request, reply) => {
+        if (!env.salesOpen) {
+          return reply.header('cache-control', 'no-store').code(403).send({ error: 'SALES_CLOSED' })
+        }
+      },
       config: {
         // Tight limit: this is the endpoint an abuser would hammer.
         rateLimit: { max: 10, timeWindow: '1 minute' },

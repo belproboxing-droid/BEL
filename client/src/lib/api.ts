@@ -357,6 +357,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  salesStatus: () => request<{ open: boolean }>('/sales-status', {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(4000),
+  }),
   getEvents: () => request<EventDto[]>('/events'),
   getEvent: (slug: string) => request<EventDto>(`/events/${encodeURIComponent(slug)}`),
 

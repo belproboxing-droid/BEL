@@ -21,6 +21,10 @@ process.env.ADMIN_TOKEN = 'stub_admin_token'
 process.env.PUBLIC_APP_URL = 'https://www.belofficial.in/'
 process.env.ALLOWED_ORIGINS = 'https://www.belofficial.in,https://belofficial.in'
 
+const salesOpen = process.argv.includes('--open')
+if (salesOpen) process.env.TICKET_SALES_OPEN = 'true'
+else delete process.env.TICKET_SALES_OPEN
+
 const { default: Fastify } = await import('fastify')
 const { orderRoutes } = await import('../src/routes/orders.js')
 import type { DbQuery } from '../src/lib/auth.js'
@@ -136,6 +140,22 @@ await app.register(orderRoutes, {
   createRazorpayOrder: async (input) => ({ id: `order_rzp_${input.receipt.slice(0, 8)}` }),
   publicAppUrl: 'https://www.belofficial.in',
 })
+
+const status = await app.inject({ method: 'GET', url: '/api/sales-status' })
+assert.deepEqual(status.json(), { open: salesOpen })
+assert.equal(status.headers['cache-control'], 'no-store')
+const attempt = await app.inject({
+  method: 'POST',
+  url: '/api/orders',
+  payload: salesOpen ? {} : {
+    name: 'Test Buyer', phone: '9000000000', email: 'test@example.com',
+    items: [{ ticketTypeId: randomUUID(), qty: 1 }],
+  },
+})
+assert.equal(attempt.statusCode, salesOpen ? 400 : 403)
+assert.equal(attempt.json().error, salesOpen ? 'INVALID_BODY' : 'SALES_CLOSED')
+assert.equal((await app.inject({ method: 'GET', url: '/api/orders/' + randomUUID() })).statusCode, 404)
+console.log('Sales gate passed', salesOpen ? 'enabled' : 'default closed')
 
 const orderUuid = randomUUID()
 const rzpOrderId = 'order_RzpReturnTest01'
