@@ -346,6 +346,22 @@ export default function App() {
     }
   }, [route])
 
+  // Animate only after intersection. Sections are visible by default, even without an observer.
+  useEffect(() => {
+    if (route !== 'home' || !('IntersectionObserver' in window)) return
+    const mobile = window.matchMedia('(max-width: 1023px) and (prefers-reduced-motion: no-preference)')
+    if (!mobile.matches) return
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue
+        observer.unobserve(entry.target)
+        if (mobile.matches) entry.target.classList.add('bel-section-enter')
+      }
+    })
+    document.querySelectorAll('.stack > .panel:not(#top)').forEach((panel) => observer.observe(panel))
+    return () => observer.disconnect()
+  }, [route])
+
   // Smooth scroll with Lenis on desktop (native momentum scroll on mobile for top performance)
   useEffect(() => {
     if (route !== 'home') return
@@ -391,7 +407,7 @@ export default function App() {
           if (previous?.isConnected && !previous.closest('[aria-hidden="true"]')) previous.focus()
           else if (document.activeElement === document.body) fallback?.focus({ preventScroll: true })
         }}
-        className="fixed inset-0 m-auto max-h-[90dvh] w-[min(92vw,30rem)] overflow-y-auto overscroll-contain border border-[#C5A15A]/70 bg-[#0B0B0A] p-0 text-center text-[#F2E9D7] shadow-2xl backdrop:bg-black/80 backdrop:backdrop-blur-sm"
+        className="bel-sales-dialog fixed inset-0 m-auto max-h-[90dvh] w-[min(92vw,30rem)] overflow-y-auto overscroll-contain border border-[#C5A15A]/70 bg-[#0B0B0A] p-0 text-center text-[#F2E9D7] shadow-2xl backdrop:bg-black/80 backdrop:backdrop-blur-sm"
       >
         <div className="border-t-4 border-[#C5A15A] px-6 py-9 sm:px-10 sm:py-12">
           <div className="flex items-center justify-center gap-3 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#E2C37E]">

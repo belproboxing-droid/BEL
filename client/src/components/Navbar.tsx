@@ -15,7 +15,6 @@ export default function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [activeSection, setActiveSection] = useState<string>('')
   const toggleBtnRef = useRef<HTMLButtonElement>(null)
-  const displacementRef = useRef<SVGFEDisplacementMapElement>(null)
 
   // Highlight active section in the center nav rail via IntersectionObserver (no scroll listeners)
   useEffect(() => {
@@ -23,7 +22,7 @@ export default function Navbar() {
     const els = ids
       .map((id) => document.getElementById(id))
       .filter((el): el is HTMLElement => Boolean(el))
-    if (els.length === 0) return
+    if (!els.length || !('IntersectionObserver' in window)) return
 
     const io = new IntersectionObserver(
       (entries) => {
@@ -56,117 +55,21 @@ export default function Navbar() {
         toggleBtnRef.current?.focus()
       }
     }
+    const desktop = window.matchMedia('(min-width: 768px)')
+    const closeOnDesktop = () => { if (desktop.matches) setMobileOpen(false) }
+    desktop.addEventListener('change', closeOnDesktop)
     window.addEventListener('keydown', handleKeyDown)
 
     return () => {
       document.body.style.overflow = prevBodyOverflow
       document.documentElement.style.overflow = prevHtmlOverflow
+      desktop.removeEventListener('change', closeOnDesktop)
       window.removeEventListener('keydown', handleKeyDown)
     }
   }, [mobileOpen])
 
-  // Subtle liquid-edge displacement tween on the atmospheric curtain when opening
-  useEffect(() => {
-    const disp = displacementRef.current
-    if (!disp) return
-
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (reducedMotion || !mobileOpen) {
-      disp.setAttribute('scale', '0')
-      return
-    }
-
-    let rafId = 0
-    const duration = 560
-    const start = performance.now()
-
-    const tick = (now: number) => {
-      const elapsed = now - start
-      const t = Math.min(elapsed / duration, 1)
-      // Ease out cubic from 22 -> 0 for a brief, refined liquid-edge reveal
-      const eased = 1 - Math.pow(1 - t, 3)
-      const scale = (1 - eased) * 22
-      disp.setAttribute('scale', scale.toFixed(2))
-      if (t < 1) {
-        rafId = requestAnimationFrame(tick)
-      }
-    }
-
-    rafId = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(rafId)
-  }, [mobileOpen])
-
   return (
     <header className="bel-nav-bar absolute md:fixed inset-x-0 top-0 z-[100] w-full">
-      <style>{`
-        @keyframes bel-nav-atmo-1 {
-          0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-          50% { transform: translate3d(-4%, 3%, 0) scale(1.08); }
-        }
-        @keyframes bel-nav-atmo-2 {
-          0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-          50% { transform: translate3d(5%, -4%, 0) scale(1.1); }
-        }
-        .bel-nav-overlay {
-          clip-path: circle(0% at calc(100% - 2.4rem) 2.5rem);
-          visibility: hidden;
-          transition:
-            clip-path 0.62s cubic-bezier(0.22, 1, 0.36, 1),
-            visibility 0s linear 0.62s;
-        }
-        .bel-nav-overlay[data-open="true"] {
-          clip-path: circle(155% at calc(100% - 2.4rem) 2.5rem);
-          visibility: visible;
-          transition:
-            clip-path 0.68s cubic-bezier(0.22, 1, 0.36, 1),
-            visibility 0s linear 0s;
-        }
-        .bel-nav-glow-1 {
-          animation: bel-nav-atmo-1 11s ease-in-out infinite;
-        }
-        .bel-nav-glow-2 {
-          animation: bel-nav-atmo-2 14s ease-in-out infinite;
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .bel-nav-overlay {
-            transition: opacity 0.2s ease, visibility 0s linear 0.2s !important;
-            clip-path: none !important;
-            opacity: 0;
-          }
-          .bel-nav-overlay[data-open="true"] {
-            transition: opacity 0.2s ease, visibility 0s linear 0s !important;
-            opacity: 1;
-          }
-          .bel-nav-glow-1,
-          .bel-nav-glow-2 {
-            animation: none !important;
-          }
-        }
-      `}</style>
-
-      {/* Subtle SVG Liquid Displacement Filter (applied only to the atmospheric backdrop layer) */}
-      <svg className="sr-only" aria-hidden="true" width="0" height="0">
-        <defs>
-          <filter id="bel-nav-liquid" x="-10%" y="-10%" width="120%" height="120%">
-            <feTurbulence
-              type="fractalNoise"
-              baseFrequency="0.014 0.022"
-              numOctaves="2"
-              seed="7"
-              result="noise"
-            />
-            <feDisplacementMap
-              ref={displacementRef}
-              in="SourceGraphic"
-              in2="noise"
-              scale="0"
-              xChannelSelector="R"
-              yChannelSelector="G"
-            />
-          </filter>
-        </defs>
-      </svg>
-
       <nav
         aria-label="Primary navigation"
         className="relative z-[120] mx-auto grid grid-cols-[1fr_auto] md:grid-cols-[1fr_auto_1fr] h-[68px] md:h-[76px] max-w-[1440px] items-center gap-4 lg:gap-6 px-4 sm:px-8 lg:px-10 xl:px-14"
@@ -218,13 +121,16 @@ export default function Navbar() {
             rel="noopener noreferrer"
             aria-label="Indian Boxing Council — Official Partner (opens in a new tab)"
             title="Official Partner — Indian Boxing Council"
-            className="bel-nav-partner hidden sm:inline-flex items-center gap-2 group py-1 shrink-0 whitespace-nowrap opacity-90 hover:opacity-100"
+            className="bel-nav-partner inline-flex items-center gap-2 group py-1 shrink-0 whitespace-nowrap opacity-90 hover:opacity-100"
           >
             <img
               src={ibcLogo}
               alt="Indian Boxing Council"
               className="h-8 w-8 md:h-9 md:w-9 rounded-full object-contain bg-white p-[1px] ring-1 ring-[#C5A15A]/45 shrink-0 transition-transform duration-200 group-hover:scale-105 group-hover:ring-[#E8CF96]"
             />
+            <span className="md:hidden text-left font-heading text-[10px] font-semibold uppercase leading-tight tracking-[0.12em] text-[#E2C37E]">
+              Official <span className="block">Partner</span>
+            </span>
             <span className="hidden lg:flex flex-col leading-none">
               <span className="bel-nav-meta text-[10px] font-medium tracking-[0.03em] text-[#A7A095]">
                 Official Partner
@@ -251,7 +157,7 @@ export default function Navbar() {
             <span className="sr-only">{mobileOpen ? 'Close menu' : 'Open menu'}</span>
             <span className="relative flex flex-col items-center justify-center w-4 h-4">
               <span
-                className={`absolute h-[1.5px] w-4 bg-current transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                className={`absolute h-[1.5px] w-4 bg-current transition-transform duration-250 motion-reduce:transition-none ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   mobileOpen ? 'translate-y-0 rotate-45' : '-translate-y-[5px] rotate-0'
                 }`}
               />
@@ -261,7 +167,7 @@ export default function Navbar() {
                 }`}
               />
               <span
-                className={`absolute h-[1.5px] w-4 bg-current transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                className={`absolute h-[1.5px] w-4 bg-current transition-transform duration-250 motion-reduce:transition-none ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   mobileOpen ? 'translate-y-0 -rotate-45' : 'translate-y-[5px] rotate-0'
                 }`}
               />
@@ -276,28 +182,27 @@ export default function Navbar() {
         role="dialog"
         aria-modal="true"
         aria-label="Mobile navigation"
+        inert={!mobileOpen}
         aria-hidden={!mobileOpen}
         data-open={mobileOpen}
         className={`bel-nav-overlay md:hidden fixed inset-0 z-[110] h-[100dvh] w-full bg-[#0B0B0A] overflow-y-auto ${
           mobileOpen ? 'pointer-events-auto' : 'pointer-events-none'
         }`}
       >
-        {/* Atmospheric Curtain with subtle liquid displacement during reveal */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 overflow-hidden"
-          style={{ filter: 'url(#bel-nav-liquid)' }}
         >
           <div className="absolute inset-0 bg-gradient-to-b from-[#191816]/90 via-[#0B0B0A] to-[#0B0B0A]" />
           <div
-            className="bel-nav-glow-1 absolute -top-24 -right-24 w-[85vw] h-[85vw] rounded-full"
+            className="absolute -top-24 -right-24 w-[85vw] h-[85vw] rounded-full"
             style={{
               background:
                 'radial-gradient(circle, rgba(197,161,90,0.16) 0%, rgba(197,161,90,0.04) 45%, transparent 72%)',
             }}
           />
           <div
-            className="bel-nav-glow-2 absolute -bottom-24 -left-24 w-[80vw] h-[80vw] rounded-full"
+            className="absolute -bottom-24 -left-24 w-[80vw] h-[80vw] rounded-full"
             style={{
               background:
                 'radial-gradient(circle, rgba(74,30,27,0.22) 0%, rgba(140,107,55,0.06) 45%, transparent 72%)',
@@ -318,12 +223,7 @@ export default function Navbar() {
         {/* Crisp Foreground Navigation Content */}
         <div className="relative z-10 flex min-h-full flex-col justify-between px-6 pt-28 pb-10">
           <div>
-            <p
-              className={`font-heading text-[10px] tracking-[0.34em] text-[#C5A15A] uppercase mb-6 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                mobileOpen ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3'
-              }`}
-              style={{ transitionDelay: mobileOpen ? '100ms' : '0ms' }}
-            >
+            <p className="font-heading text-[10px] tracking-[0.34em] text-[#C5A15A] uppercase mb-6">
               NAVIGATION
             </p>
 
@@ -331,10 +231,8 @@ export default function Navbar() {
               {links.map((link, index) => (
                 <li
                   key={link.href}
-                  className={`border-b border-white/10 transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                    mobileOpen ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
-                  }`}
-                  style={{ transitionDelay: mobileOpen ? `${140 + index * 55}ms` : '0ms' }}
+                  className="border-b border-white/10"
+                  style={{ transitionDelay: mobileOpen ? `${index * 16}ms` : '0ms' }}
                 >
                   <a
                     href={link.href}
@@ -360,12 +258,7 @@ export default function Navbar() {
           </div>
 
           {/* Editorial Footer inside Menu */}
-          <div
-            className={`mt-8 flex flex-col gap-5 border-t border-[#C5A15A]/20 pt-5 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              mobileOpen ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3'
-            }`}
-            style={{ transitionDelay: mobileOpen ? '480ms' : '0ms' }}
-          >
+          <div className="mt-8 flex flex-col gap-5 border-t border-[#C5A15A]/20 pt-5">
             <a
               href="https://www.indianboxingcouncil.com/"
               target="_blank"
