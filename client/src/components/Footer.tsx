@@ -80,7 +80,12 @@ export default function Footer() {
         {/* Bottom Metadata Row */}
         <div className="pt-6 grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] items-center gap-4 text-center lg:text-start">
           <p className="bel-nav-meta text-xs text-[#A7A095] leading-normal">
-            © 2026 Boxing Entertainment League. All rights reserved.
+            Boxing Entertainment <span className="whitespace-nowrap">League<span
+              aria-label="Trademark"
+              role="img"
+              className="ml-1 inline-flex size-4 items-center justify-center rounded-full border border-current align-middle text-[8px] font-semibold leading-none"
+            >TM</span></span>{' '}
+            2027. All Rights Reserved.
           </p>
 
           <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
