@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import aboutCornerRing from '../assets/images/about-corner-ring.webp'
+import ibcLogo from '../assets/images/ibc-logo.webp'
 import { ScrollTypeSection, ScrollTypeText } from './ScrollTypeReveal'
 import './About.css'
 
@@ -268,6 +269,17 @@ export default function About() {
           >
             BEL is designed to build a scalable professional boxing property from Tamil Nadu, with a clear pathway toward wider Indian expansion.
           </ScrollTypeText>
+
+          <div className="mt-3 flex items-center gap-3">
+            <img
+              src={ibcLogo}
+              alt=""
+              className="h-9 w-9 shrink-0 rounded-full bg-white object-contain p-[1px] ring-1 ring-[#C5A15A]/45"
+            />
+            <p className="font-body text-xs sm:text-sm text-[#A7A095] leading-relaxed">
+              The <strong className="text-[#F2E9D7]">Indian Boxing Council (IBC)</strong> is an official partner of the Boxing Entertainment League (BEL).
+            </p>
+          </div>
 
           <div
             className="about-rule about-g"

@@ -116,7 +116,7 @@ export default function Footer() {
                 className="h-5 w-5 rounded-full object-contain bg-white p-[0.5px] ring-1 ring-[#C5A15A]/45 shrink-0"
               />
               <span className="bel-nav-meta text-[11px] font-medium text-[#A7A095] group-hover:text-[#F2E9D7] transition-colors">
-                Supported by <strong className="bel-nav-font text-[10px] tracking-[0.08em] text-[#F2E9D7] uppercase">IBC</strong> ↗
+                Official Partner <strong className="bel-nav-font text-[10px] tracking-[0.08em] text-[#F2E9D7] uppercase">IBC</strong> ↗
               </span>
             </a>
           </div>

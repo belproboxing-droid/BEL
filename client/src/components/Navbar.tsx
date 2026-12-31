@@ -209,15 +209,15 @@ export default function Navbar() {
           })}
         </ul>
 
-        {/* Zone 3 (Trailing): Clean IBC Support Link + Mobile Toggle */}
+        {/* Zone 3 (Trailing): IBC Partner Link + Mobile Toggle */}
         <div className="flex items-center justify-end gap-3 shrink-0">
-          {/* Indian Boxing Council (IBC) — Official Support Partner */}
+          {/* Indian Boxing Council (IBC) — Official Partner */}
           <a
             href="https://www.indianboxingcouncil.com/"
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="Indian Boxing Council — Official Website (opens in a new tab)"
-            title="Supported by Indian Boxing Council"
+            aria-label="Indian Boxing Council — Official Partner (opens in a new tab)"
+            title="Official Partner — Indian Boxing Council"
             className="bel-nav-partner hidden sm:inline-flex items-center gap-2 group py-1 shrink-0 whitespace-nowrap opacity-90 hover:opacity-100"
           >
             <img
@@ -227,7 +227,7 @@ export default function Navbar() {
             />
             <span className="hidden lg:flex flex-col leading-none">
               <span className="bel-nav-meta text-[10px] font-medium tracking-[0.03em] text-[#A7A095]">
-                Supported by
+                Official Partner
               </span>
               <span className="bel-nav-font text-[10.5px] font-bold tracking-[0.1em] text-[#F2E9D7] group-hover:text-[#E2C37E] transition-colors uppercase mt-0.5 inline-flex items-center gap-1">
                 <span>IBC</span>
@@ -380,7 +380,7 @@ export default function Navbar() {
               />
               <span className="flex flex-col leading-tight">
                 <span className="font-heading text-[9px] tracking-[0.22em] text-[#A7A095] uppercase">
-                  Supported by
+                  Official Partner
                 </span>
                 <span className="font-heading text-xs font-semibold tracking-[0.14em] text-[#F2E9D7] group-hover:text-[#C5A15A] transition-colors uppercase">
                   Indian Boxing Council ↗
