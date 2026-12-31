@@ -116,6 +116,7 @@ interface EmailDeliveryRow {
 interface RecoveryOtpRow {
   id: string
   phone: string
+  email: string
   code_hash: string
   expires_at: number
   attempts: number
@@ -534,7 +535,7 @@ class StubDb {
     }
 
     // Orders: set refund_pending
-    if (sql.startsWith("update orders set status = 'refund_pending' where id = $1")) {
+    if (sql.startsWith("update orders set status = 'refund_pending', refund_attempted_at = now()")) {
       const ord = this.orders.get(String(params[0]))
       if (!ord) return this.res<T>([], 0)
       ord.status = 'refund_pending'
@@ -600,17 +601,25 @@ class StubDb {
     // Recovery: hourly rate limit count
     if (sql.startsWith('select count(*)::int as cnt from recovery_otps')) {
       const phone = String(params[0])
+      const email = String(params[1])
       const cutoff = Date.now() - 60 * 60 * 1000
-      const cnt = this.recoveryOtps.filter((r) => r.phone === phone && r.created_at > cutoff).length
+      const cnt = this.recoveryOtps.filter(
+        (r) => (r.phone === phone || r.email === email) && r.created_at > cutoff,
+      ).length
       return this.res<T>([{ cnt } as unknown as T])
     }
 
     // Recovery: distinct emails for paid orders by phone
     if (sql.startsWith('select distinct lower(trim(buyer_email)) as email from orders')) {
       const phone = String(params[0])
+      const wantEmail = String(params[1])
       const set = new Set<string>()
       for (const ord of this.orders.values()) {
-        if (ord.buyer_phone === phone && ord.status === 'paid') {
+        if (
+          ord.buyer_phone === phone &&
+          ord.buyer_email.trim().toLowerCase() === wantEmail &&
+          ord.status === 'paid'
+        ) {
           set.add(ord.buyer_email.trim().toLowerCase())
         }
       }
@@ -622,7 +631,8 @@ class StubDb {
       const row: RecoveryOtpRow = {
         id: randomUUID(),
         phone: String(params[0]),
-        code_hash: String(params[1]),
+        email: String(params[1]),
+        code_hash: String(params[2]),
         expires_at: Date.now() + 10 * 60 * 1000,
         attempts: 0,
         consumed_at: null,
@@ -635,9 +645,10 @@ class StubDb {
     // Recovery: lookup latest unconsumed unexpired OTP
     if (sql.startsWith('select id, code_hash, attempts from recovery_otps')) {
       const phone = String(params[0])
+      const email = String(params[1])
       const now = Date.now()
       const matches = this.recoveryOtps
-        .filter((r) => r.phone === phone && r.consumed_at === null && r.expires_at > now)
+        .filter((r) => r.phone === phone && r.email === email && r.consumed_at === null && r.expires_at > now)
         .sort((a, b) => b.created_at - a.created_at)
       const latest = matches[0]
       return this.res<T>(
@@ -647,19 +658,20 @@ class StubDb {
 
     // Recovery: increment failed attempts
     if (sql.startsWith('update recovery_otps set attempts = attempts + 1')) {
-      const row = this.recoveryOtps.find((r) => r.id === String(params[0]))
+      const max = Number(params[1])
+      const now = Date.now()
+      const row = this.recoveryOtps.find(
+        (r) => r.id === String(params[0]) && r.consumed_at === null && r.expires_at > now && r.attempts < max,
+      )
       if (row) row.attempts += 1
-      return this.res<T>([], row ? 1 : 0)
+      return this.res<T>(row ? ([{ id: row.id }] as unknown as T[]) : [], row ? 1 : 0)
     }
 
     // Recovery: consume OTP atomically
     if (sql.startsWith('update recovery_otps set consumed_at = now()')) {
       const id = String(params[0])
-      const maxAttempts = Number(params[1])
       const now = Date.now()
-      const row = this.recoveryOtps.find(
-        (r) => r.id === id && r.consumed_at === null && r.expires_at > now && r.attempts < maxAttempts,
-      )
+      const row = this.recoveryOtps.find((r) => r.id === id && r.consumed_at === null && r.expires_at > now)
       if (!row) return this.res<T>([], 0)
       row.consumed_at = now
       return this.res<T>([{ id: row.id } as unknown as T], 1)
@@ -668,10 +680,13 @@ class StubDb {
     // Recovery: fetch recovered tickets
     if (sql.startsWith('select t.code, t.status, t.holder_name, tt.name as ticket_type, e.title as event_title')) {
       const phone = String(params[0])
+      const email = String(params[1])
       const rows = this.tickets
         .filter((t) => {
           const ord = this.orders.get(t.order_id)
-          return ord?.buyer_phone === phone && ord.status === 'paid'
+          return (
+            ord?.buyer_phone === phone && ord.buyer_email.trim().toLowerCase() === email && ord.status === 'paid'
+          )
         })
         .map((t) => {
           const tt = this.ticketTypes.get(t.ticket_type_id)!
@@ -704,6 +719,17 @@ class StubDb {
     }
 
     // Orders: create held order with access_token_hash
+    // Orders: open-hold cap per phone/email
+    if (sql.startsWith("select count(*)::int as cnt from orders where status = 'held'")) {
+      const phone = String(params[0])
+      const email = String(params[1]).toLowerCase()
+      const cnt = [...this.orders.values()].filter(
+        (o) =>
+          o.status === 'held' && (o.buyer_phone === phone || o.buyer_email.toLowerCase() === email),
+      ).length
+      return this.res<T>([{ cnt } as unknown as T])
+    }
+
     if (sql.startsWith('insert into orders (buyer_name, buyer_email, buyer_phone, amount_paise, status, hold_expires_at, access_token_hash)')) {
       const id = randomUUID()
       const holdMinutes = Number(params[4])
@@ -1099,7 +1125,7 @@ const scannerCookie = extractCookie(scannerLogin.headers['set-cookie'])
   const unknownReq = await app.inject({
     method: 'POST',
     url: '/api/recover/request',
-    payload: { phone: '9999999999' },
+    payload: { phone: '9999999999', email: 'nobody@example.com' },
   })
   assert.equal(unknownReq.statusCode, 200)
   assert.equal(otpEmailsSent.length, 0)
@@ -1108,18 +1134,27 @@ const scannerCookie = extractCookie(scannerLogin.headers['set-cookie'])
   const knownReq = await app.inject({
     method: 'POST',
     url: '/api/recover/request',
-    payload: { phone: '9876543210' },
+    payload: { phone: '9876543210', email: 'arjun@example.com' },
   })
   assert.equal(knownReq.statusCode, 200)
   assert.deepEqual(knownReq.json(), unknownReq.json(), 'response must not leak phone existence')
   assert.equal(otpEmailsSent.length, 1)
   assert.equal(otpEmailsSent[0]?.to, 'arjun@example.com')
 
+  // Right phone, wrong email: same generic 200, no OTP email sent (ticket-hijack guard)
+  const wrongEmailReq = await app.inject({
+    method: 'POST',
+    url: '/api/recover/request',
+    payload: { phone: '9876543210', email: 'attacker@example.com' },
+  })
+  assert.equal(wrongEmailReq.statusCode, 200)
+  assert.equal(otpEmailsSent.length, 1, 'no OTP may be sent to an email not on the order')
+
   // Wrong OTP returns 400
   const wrongVerify = await app.inject({
     method: 'POST',
     url: '/api/recover/verify',
-    payload: { phone: '9876543210', otp: '000000' },
+    payload: { phone: '9876543210', email: 'arjun@example.com', otp: '000000' },
   })
   assert.equal(wrongVerify.statusCode, 400)
 
@@ -1127,7 +1162,7 @@ const scannerCookie = extractCookie(scannerLogin.headers['set-cookie'])
   const firstVerify = await app.inject({
     method: 'POST',
     url: '/api/recover/verify',
-    payload: { phone: '9876543210', otp: '482913' },
+    payload: { phone: '9876543210', email: 'arjun@example.com', otp: '482913' },
   })
   assert.equal(firstVerify.statusCode, 200)
   const verifyBody = firstVerify.json() as {
@@ -1141,7 +1176,7 @@ const scannerCookie = extractCookie(scannerLogin.headers['set-cookie'])
   const reuseVerify = await app.inject({
     method: 'POST',
     url: '/api/recover/verify',
-    payload: { phone: '9876543210', otp: '482913' },
+    payload: { phone: '9876543210', email: 'arjun@example.com', otp: '482913' },
   })
   assert.equal(reuseVerify.statusCode, 400, 'consumed OTP must not be reusable')
 }

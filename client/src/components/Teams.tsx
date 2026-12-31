@@ -383,11 +383,16 @@ export default function Teams() {
     })
     ro.observe(cv)
 
-    const onScroll = () => {
-      if (!isIntersecting) return
-      checkCoverage()
-    }
-    window.addEventListener('scroll', onScroll, { passive: true })
+    const coverIo = nextPanel
+      ? new IntersectionObserver(
+          ([entry]) => {
+            isCovered = window.innerWidth >= 1024 && entry.boundingClientRect.top <= 10
+            syncActivity()
+          },
+          { rootMargin: '0px 0px -99% 0px', threshold: 0 }
+        )
+      : null
+    if (coverIo && nextPanel) coverIo.observe(nextPanel)
 
     /* ---- Synchronized Bag Drop & Content Reveal ---- */
     const observer = new IntersectionObserver(
@@ -415,7 +420,7 @@ export default function Teams() {
       running = false
       isLoopRunning = false
       cancelAnimationFrame(animId)
-      window.removeEventListener('scroll', onScroll)
+      coverIo?.disconnect()
       observer.disconnect()
       ro.disconnect()
     }
@@ -434,7 +439,7 @@ export default function Teams() {
     <ScrollTypeSection
       id="teams"
       sectionRef={sectionRef}
-      className="panel relative w-full overflow-hidden bg-[#E5E2DC] text-[#0B0B0A] py-10 sm:py-12 lg:py-14 px-6 sm:px-10 lg:px-16 min-h-screen flex flex-col justify-between"
+      className="panel relative w-full overflow-clip bg-[#E5E2DC] text-[#0B0B0A] py-10 sm:py-12 lg:py-14 px-6 sm:px-10 lg:px-16 min-h-screen flex flex-col justify-between"
       style={{ '--bg': '#E5E2DC' } as React.CSSProperties}
     >
       {/* Grey-Mix-White Radial Tone */}
@@ -448,10 +453,10 @@ export default function Teams() {
       />
 
       {/* Heavy Bag Canvas - Middle Layer */}
-      <div className="absolute inset-0 z-[5] overflow-hidden pointer-events-none">
+      <div className="absolute inset-0 z-[5] overflow-clip pointer-events-none">
         <canvas
           ref={canvasRef}
-          className="w-full h-full block filter drop-shadow-[0_20px_35px_rgba(0,0,0,0.16)] pointer-events-none"
+          className="w-full h-full block pointer-events-none"
           aria-label="A leather punch bag hanging on chains, swinging with realistic physics"
         />
       </div>
@@ -532,7 +537,7 @@ export default function Teams() {
               {/* 1. LEFT TEAM CARD */}
               <button
                 onClick={prevTeam}
-                className="group relative flex flex-col items-center justify-center p-3 sm:p-4 bg-[#0B0B0A]/95 text-[#F2E9D7] border border-white/10 hover:border-white/30 transition-all duration-500 shadow-lg w-[125px] sm:w-[155px] h-[120px] sm:h-[135px] scale-[0.88] opacity-65 hover:opacity-90 cursor-pointer rounded-sm shrink-0"
+                className="bel-ledger group relative flex flex-col items-center justify-center p-3 sm:p-4 text-[#F2E9D7] transition-opacity duration-300 w-[125px] sm:w-[155px] h-[120px] sm:h-[135px] scale-[0.88] opacity-65 hover:opacity-95 cursor-pointer shrink-0"
                 title={`Previous: ${franchises[leftIdx].name}`}
               >
                 <div className="relative mb-1.5 flex items-center justify-center h-12 w-12 sm:h-14 sm:w-14">
@@ -553,9 +558,9 @@ export default function Teams() {
               </button>
 
               {/* 2. CENTER TEAM CARD (FORWARD & ELEVATED!) */}
-              <div className="group relative flex flex-col items-center justify-center p-4 sm:p-5 bg-[#0B0B0A] text-[#F2E9D7] border-2 border-[#C5A15A] shadow-[0_12px_36px_rgba(197,161,90,0.35)] w-[155px] sm:w-[185px] h-[145px] sm:h-[160px] scale-[1.08] sm:scale-110 -translate-y-2.5 z-20 transition-all duration-500 rounded-sm shrink-0 ring-1 ring-[#C5A15A]/40">
+              <div className="bel-ledger-active group relative flex flex-col items-center justify-center p-4 sm:p-5 text-[#F2E9D7] w-[155px] sm:w-[185px] h-[145px] sm:h-[160px] scale-[1.08] sm:scale-110 -translate-y-2.5 z-20 transition-transform duration-300 shrink-0">
                 {/* Active Spotlight Tag */}
-                <span className="absolute -top-2.5 bg-[#C5A15A] text-[#0B0B0A] font-heading text-[8px] font-bold tracking-widest uppercase px-2 py-0.5 shadow">
+                <span className="bel-tag absolute -top-2.5 bg-[#C5A15A] text-[#0B0B0A] font-heading text-[8px] font-bold tracking-[0.2em] uppercase px-2.5 py-0.5 shadow-sm">
                   IN THE RING
                 </span>
 
@@ -580,7 +585,7 @@ export default function Teams() {
               {/* 3. RIGHT TEAM CARD */}
               <button
                 onClick={nextTeam}
-                className="group relative flex flex-col items-center justify-center p-3 sm:p-4 bg-[#0B0B0A]/95 text-[#F2E9D7] border border-white/10 hover:border-white/30 transition-all duration-500 shadow-lg w-[125px] sm:w-[155px] h-[120px] sm:h-[135px] scale-[0.88] opacity-65 hover:opacity-90 cursor-pointer rounded-sm shrink-0"
+                className="bel-ledger group relative flex flex-col items-center justify-center p-3 sm:p-4 text-[#F2E9D7] transition-opacity duration-300 w-[125px] sm:w-[155px] h-[120px] sm:h-[135px] scale-[0.88] opacity-65 hover:opacity-95 cursor-pointer shrink-0"
                 title={`Next: ${franchises[rightIdx].name}`}
               >
                 <div className="relative mb-1.5 flex items-center justify-center h-12 w-12 sm:h-14 sm:w-14">
@@ -656,78 +661,74 @@ export default function Teams() {
           </div>
         </div>
 
-        {/* LOWER PART: 4 Franchise Ownership Blocks (Always Cleanly Aligned & Visible) */}
+        {/* LOWER PART: 4 Franchise Ownership Ledger Cards */}
         <div className="mt-6 sm:mt-8 pt-5 sm:pt-6 border-t border-[#8C6B37]/25 pointer-events-auto w-full">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             {/* Block 1: Commercial Franchise Ownership Program */}
-            <div className="group flex flex-col justify-between p-3.5 sm:p-4 bg-[#0B0B0A] text-[#F2E9D7] border border-[#191816] hover:border-[#C5A15A]/60 shadow-[0_4px_16px_rgba(0,0,0,0.2)] transition-all duration-300 hover:-translate-y-0.5">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-[#191816] text-[#C5A15A] border border-[#C5A15A]/30 shrink-0 group-hover:border-[#C5A15A] transition-colors">
-                  <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.5">
-                    <rect x="2" y="7" width="20" height="14" rx="2" />
-                    <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
-                  </svg>
-                </div>
-                <span className="font-heading text-[10px] sm:text-[11px] tracking-[0.14em] text-[#F2E9D7] uppercase font-bold leading-tight group-hover:text-[#C5A15A] transition-colors">
-                  6 CITY FRANCHISE SLOTS
-                </span>
+            <div className="bel-ledger bel-ledger-hover group flex flex-col justify-between p-4 text-[#F2E9D7]">
+              <div className="flex items-center justify-between gap-2 mb-2.5">
+                <svg viewBox="0 0 24 24" className="w-4 h-4 text-[#C5A15A] shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5">
+                  <rect x="2" y="7" width="20" height="14" rx="2" />
+                  <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+                </svg>
+                <span className="font-heading text-[9px] tracking-[0.22em] text-[#C5A15A]/70 tabular-nums">01</span>
               </div>
-              <p className="mt-2 font-body text-[10.5px] sm:text-[11px] text-[#A7A095] leading-relaxed">
+              <span className="font-heading text-[10.5px] sm:text-[11px] tracking-[0.14em] text-[#F2E9D7] uppercase font-bold leading-tight group-hover:text-[#E2C37E] transition-colors">
+                6 CITY FRANCHISE SLOTS
+              </span>
+              <p className="mt-1.5 font-body text-[10.5px] sm:text-[11px] text-[#A7A095] leading-relaxed">
                 Direct commercial team ownership for Chennai, Kovai, Salem, Madurai, Kumari and Trichy.
               </p>
             </div>
 
             {/* Block 2: Exclusive City Rights */}
-            <div className="group flex flex-col justify-between p-3.5 sm:p-4 bg-[#0B0B0A] text-[#F2E9D7] border border-[#191816] hover:border-[#C5A15A]/60 shadow-[0_4px_16px_rgba(0,0,0,0.2)] transition-all duration-300 hover:-translate-y-0.5">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-[#191816] text-[#C5A15A] border border-[#C5A15A]/30 shrink-0 group-hover:border-[#C5A15A] transition-colors">
-                  <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.5">
-                    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                    <circle cx="12" cy="10" r="3" />
-                  </svg>
-                </div>
-                <span className="font-heading text-[10px] sm:text-[11px] tracking-[0.14em] text-[#F2E9D7] uppercase font-bold leading-tight group-hover:text-[#C5A15A] transition-colors">
-                  EXCLUSIVE TERRITORY &amp; MERCH
-                </span>
+            <div className="bel-ledger bel-ledger-hover group flex flex-col justify-between p-4 text-[#F2E9D7]">
+              <div className="flex items-center justify-between gap-2 mb-2.5">
+                <svg viewBox="0 0 24 24" className="w-4 h-4 text-[#C5A15A] shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5">
+                  <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                  <circle cx="12" cy="10" r="3" />
+                </svg>
+                <span className="font-heading text-[9px] tracking-[0.22em] text-[#C5A15A]/70 tabular-nums">02</span>
               </div>
-              <p className="mt-2 font-body text-[10.5px] sm:text-[11px] text-[#A7A095] leading-relaxed">
+              <span className="font-heading text-[10.5px] sm:text-[11px] tracking-[0.14em] text-[#F2E9D7] uppercase font-bold leading-tight group-hover:text-[#E2C37E] transition-colors">
+                EXCLUSIVE TERRITORY &amp; MERCH
+              </span>
+              <p className="mt-1.5 font-body text-[10.5px] sm:text-[11px] text-[#A7A095] leading-relaxed">
                 Full regional market protection, team merchandise rights and localized sponsor monetization.
               </p>
             </div>
 
             {/* Block 3: Media Broadcast Coverage */}
-            <div className="group flex flex-col justify-between p-3.5 sm:p-4 bg-[#0B0B0A] text-[#F2E9D7] border border-[#191816] hover:border-[#C5A15A]/60 shadow-[0_4px_16px_rgba(0,0,0,0.2)] transition-all duration-300 hover:-translate-y-0.5">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-[#191816] text-[#C5A15A] border border-[#C5A15A]/30 shrink-0 group-hover:border-[#C5A15A] transition-colors">
-                  <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.5">
-                    <polygon points="23 7 16 12 23 17 23 7" />
-                    <rect x="1" y="5" width="15" height="14" rx="2" />
-                  </svg>
-                </div>
-                <span className="font-heading text-[10px] sm:text-[11px] tracking-[0.14em] text-[#F2E9D7] uppercase font-bold leading-tight group-hover:text-[#C5A15A] transition-colors">
-                  DIGITAL &amp; MEDIA REACH
-                </span>
+            <div className="bel-ledger bel-ledger-hover group flex flex-col justify-between p-4 text-[#F2E9D7]">
+              <div className="flex items-center justify-between gap-2 mb-2.5">
+                <svg viewBox="0 0 24 24" className="w-4 h-4 text-[#C5A15A] shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5">
+                  <polygon points="23 7 16 12 23 17 23 7" />
+                  <rect x="1" y="5" width="15" height="14" rx="2" />
+                </svg>
+                <span className="font-heading text-[9px] tracking-[0.22em] text-[#C5A15A]/70 tabular-nums">03</span>
               </div>
-              <p className="mt-2 font-body text-[10.5px] sm:text-[11px] text-[#A7A095] leading-relaxed">
+              <span className="font-heading text-[10.5px] sm:text-[11px] tracking-[0.14em] text-[#F2E9D7] uppercase font-bold leading-tight group-hover:text-[#E2C37E] transition-colors">
+                DIGITAL &amp; MEDIA REACH
+              </span>
+              <p className="mt-1.5 font-body text-[10.5px] sm:text-[11px] text-[#A7A095] leading-relaxed">
                 Massive media broadcast across 50+ partners, athlete features, and 10M+ digital viewership.
               </p>
             </div>
 
-            {/* Block 4: Season 2 Renewal Rights */}
-            <div className="group flex flex-col justify-between p-3.5 sm:p-4 bg-[#0B0B0A] text-[#F2E9D7] border border-[#191816] hover:border-[#C5A15A]/60 shadow-[0_4px_16px_rgba(0,0,0,0.2)] transition-all duration-300 hover:-translate-y-0.5">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-[#191816] text-[#C5A15A] border border-[#C5A15A]/30 shrink-0 group-hover:border-[#C5A15A] transition-colors">
-                  <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.5">
-                    <line x1="18" y1="20" x2="18" y2="10" />
-                    <line x1="12" y1="20" x2="12" y2="4" />
-                    <line x1="6" y1="20" x2="6" y2="14" />
-                  </svg>
-                </div>
-                <span className="font-heading text-[10px] sm:text-[11px] tracking-[0.14em] text-[#F2E9D7] uppercase font-bold leading-tight group-hover:text-[#C5A15A] transition-colors">
-                  SEASON 2 CITY EXPANSION
-                </span>
+            {/* Block 4: Future Expansion Rights */}
+            <div className="bel-ledger bel-ledger-hover group flex flex-col justify-between p-4 text-[#F2E9D7]">
+              <div className="flex items-center justify-between gap-2 mb-2.5">
+                <svg viewBox="0 0 24 24" className="w-4 h-4 text-[#C5A15A] shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5">
+                  <line x1="18" y1="20" x2="18" y2="10" />
+                  <line x1="12" y1="20" x2="12" y2="4" />
+                  <line x1="6" y1="20" x2="6" y2="14" />
+                </svg>
+                <span className="font-heading text-[9px] tracking-[0.22em] text-[#C5A15A]/70 tabular-nums">04</span>
               </div>
-              <p className="mt-2 font-body text-[10.5px] sm:text-[11px] text-[#A7A095] leading-relaxed">
+              <span className="font-heading text-[10.5px] sm:text-[11px] tracking-[0.14em] text-[#F2E9D7] uppercase font-bold leading-tight group-hover:text-[#E2C37E] transition-colors">
+                FUTURE CITY EXPANSION
+              </span>
+              <p className="mt-1.5 font-body text-[10.5px] sm:text-[11px] text-[#A7A095] leading-relaxed">
                 First right of renewal and priority participation as BEL expands to major South India cities.
               </p>
             </div>

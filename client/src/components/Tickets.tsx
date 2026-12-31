@@ -4,18 +4,16 @@ import belLogo from '../assets/images/bel-logo.webp'
 import { ScrollTypeSection, ScrollTypeText } from './ScrollTypeReveal'
 
 const EVENT_PILLS = [
-  { id: 'launch', name: 'INAUGURATION', date: '26 DEC', venue: 'YMCA, CHENNAI', price: '₹499' },
-  { id: 'new-year', name: 'NEW YEAR PARTY', date: '31 DEC', venue: 'BEACH HOUSE ECR, CHENNAI', price: '₹2,999' },
-  { id: 'camp', name: 'TRAINING CAMP', date: '13–27 FEB', venue: 'BEL ACADEMY, CHENNAI', price: '₹999' },
-  { id: 'selection', name: 'SELECTION TRIALS', date: '06 MAR–15 MAY', venue: '6 CITIES', price: '₹499' },
-  { id: 'finale', name: 'GRAND FINALE', date: '12 JUN', venue: 'JAWAHARLAL NEHRU INDOOR STADIUM', price: '₹999' },
+  { id: 'launch', name: 'INAUGURATION', date: '06 FEB', venue: 'YMCA, CHENNAI', price: '₹499' },
+  { id: 'selection', name: 'SELECTION TRIALS', date: '06 MAR–24 JUL', venue: '6 CITIES', price: '₹499' },
+  { id: 'finale', name: 'GRAND FINALE', date: '15 AUG', venue: 'JAWAHARLAL NEHRU INDOOR STADIUM', price: '₹999' },
 ]
 
 export default function Tickets() {
   return (
     <ScrollTypeSection
       id="tickets"
-      className="panel relative w-full overflow-hidden bg-[#0B0B0A] text-[#F2E9D7] min-h-[100dvh] flex flex-col justify-start lg:justify-center"
+      className="panel relative w-full overflow-clip bg-[#0B0B0A] text-[#F2E9D7] min-h-[100dvh] flex flex-col justify-start lg:justify-center"
       style={{ '--bg': '#0B0B0A' } as React.CSSProperties}
     >
       {/* Subtle arena background, dimmed behind entire section */}
@@ -66,15 +64,15 @@ export default function Tickets() {
 
           {/* Space below the bell on desktop: Ringside VIP Privileges Card (padded nicely from screen edge) */}
           <div className="mt-3 xl:mt-4 pl-6 xl:pl-8 pr-2">
-            <div className="p-4 xl:p-4.5 bg-[#141210]/95 border border-[#C5A15A]/35 shadow-[0_8px_28px_rgba(0,0,0,0.7)] relative overflow-hidden">
+            <div className="bel-ledger-crimson p-4 xl:p-4.5">
               <div className="flex items-center justify-between pb-2.5 border-b border-white/10">
-                <div className="flex items-center gap-2">
-                  <img src={belLogo} alt="BEL Official Crest" className="w-4 h-4 object-contain filter drop-shadow-[0_1px_4px_rgba(197,161,90,0.5)]" />
-                  <span className="font-heading text-[10.5px] font-bold tracking-[0.2em] text-[#C5A15A] uppercase">
+                <div className="flex items-center gap-2 min-w-0">
+                  <img src={belLogo} alt="BEL Official Crest" className="w-4 h-4 object-contain shrink-0" />
+                  <span className="font-heading text-[10.5px] font-bold tracking-[0.2em] text-[#E2C37E] uppercase">
                     RINGSIDE VIP PRIVILEGES
                   </span>
                 </div>
-                <span className="font-heading text-[8px] font-bold tracking-wider text-[#A7A095] uppercase px-1.5 py-0.5 border border-white/10 bg-white/5">
+                <span className="bel-tag font-heading text-[8px] font-bold tracking-wider text-[#F2E9D7] uppercase px-2 py-0.5 bg-[#7D1B1B]/75 shrink-0">
                   LIMITED
                 </span>
               </div>
@@ -118,11 +116,11 @@ export default function Tickets() {
         <div className="relative z-10 flex-1 min-w-0 w-full flex flex-col justify-center">
 
           {/* Eyebrow - Placed right up at the top */}
-          <div className="inline-flex items-center gap-2 px-3 py-1 border border-[#C5A15A]/40 bg-[#161513]/92 mb-3 sm:mb-3.5 w-fit shadow-[0_4px_16px_rgba(0,0,0,0.6)]">
-            <img src={belLogo} alt="BEL" className="w-3.5 h-3.5 object-contain filter drop-shadow-[0_1px_4px_rgba(197,161,90,0.5)]" />
+          <div className="bel-cell bel-cell-gold inline-flex items-center gap-2 px-3.5 py-1 mb-3 sm:mb-3.5 w-fit">
+            <img src={belLogo} alt="BEL" className="w-3.5 h-3.5 object-contain shrink-0" />
             <ScrollTypeText
               as="span"
-              className="font-heading text-[10px] sm:text-xs font-semibold tracking-[0.28em] text-[#C5A15A] uppercase"
+              className="font-heading text-[10px] sm:text-xs font-semibold tracking-[0.28em] text-[#E2C37E] uppercase"
               start={0.04}
               end={0.24}
             >
@@ -147,14 +145,14 @@ export default function Tickets() {
             start={0.50}
             end={0.90}
           >
-            Official passes for all 5 Season 1 championship events are now live. Choose your event and reserve your ringside seat.
+            Official passes for all 3 Season 1 championship events are now live. Choose your event and reserve your ringside seat.
           </ScrollTypeText>
 
           {/* CTA & Stat Strip: Directly in the space to the right of the bell */}
           <div className="mt-4 sm:mt-5 flex flex-wrap items-center gap-4">
             <a
               href="#/tickets"
-              className="group inline-flex items-center gap-3 bg-[#C5A15A] px-7 sm:px-9 py-3 sm:py-3.5 font-heading text-xs sm:text-sm font-bold tracking-[0.22em] text-[#0B0B0A] uppercase transition-all duration-300 hover:brightness-110 shadow-[0_8px_30px_rgba(197,161,90,0.4)] active:scale-[0.98] cursor-pointer"
+              className="bel-btn-gold group inline-flex items-center gap-3 px-7 sm:px-9 py-3 sm:py-3.5 font-heading text-xs sm:text-sm font-bold tracking-[0.22em] uppercase cursor-pointer"
             >
               <span>BOOK PASSES NOW</span>
               <span className="transition-transform duration-300 group-hover:translate-x-1.5 text-base sm:text-lg">→</span>
@@ -168,16 +166,16 @@ export default function Tickets() {
           {/* 4 Stat Chips - Clean horizontal strip */}
           <div className="mt-4 sm:mt-5 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 max-w-2xl">
             {[
-              { val: '5', label: 'OFFICIAL EVENTS' },
+              { val: '3', label: 'OFFICIAL EVENTS' },
               { val: '₹499', label: 'STARTING OFFER' },
-              { val: 'UNLIMITED', label: 'NYE FOOD & DRINKS' },
+              { val: '6', label: 'HOST CITIES' },
               { val: 'RINGSIDE', label: 'VIP HOSPITALITY' },
             ].map((item, idx) => (
               <div
                 key={idx}
-                className="border border-white/10 bg-[#161513]/90 p-2 sm:p-2.5 text-center transition-colors hover:border-[#C5A15A]/40"
+                className="bel-cell bel-cell-hover p-2.5 text-center"
               >
-                <div className="font-display text-sm sm:text-base lg:text-lg font-bold text-[#C5A15A]">
+                <div className="font-display text-sm sm:text-base lg:text-lg font-bold text-[#C5A15A] tabular-nums">
                   {item.val}
                 </div>
                 <div className="mt-0.5 font-heading text-[8px] sm:text-[9px] tracking-[0.14em] text-[#A7A095] uppercase">
@@ -191,44 +189,49 @@ export default function Tickets() {
           <div className="mt-5 sm:mt-6 pt-3.5 sm:pt-4 border-t border-white/10 w-full">
             <div className="flex items-center justify-between mb-2 sm:mb-2.5">
               <span className="font-heading text-[9px] sm:text-[10px] tracking-[0.22em] text-[#C5A15A] uppercase font-semibold">
-                ALL 5 OFFICIAL PASSES
+                ALL 3 OFFICIAL PASSES
               </span>
               <span className="font-heading text-[9px] sm:text-[10px] tracking-[0.16em] text-[#A7A095]">
                 SELECT PASS TO RESERVE
               </span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 sm:gap-2">
-              {EVENT_PILLS.map((ev, i) => (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {EVENT_PILLS.map((ev, i) => {
+                const railColor = i === 0 ? '#A82A2A' : i === 1 ? '#C5A15A' : '#E8C887'
+                return (
                 <a
                   key={i}
                   href={`#/tickets?id=${ev.id}`}
-                  className="group block p-2 sm:p-2.5 border border-white/10 bg-[#161513]/92 hover:border-[#C5A15A]/70 hover:bg-[#1c1a17] transition-all cursor-pointer text-left shadow-[0_4px_16px_rgba(0,0,0,0.5)]"
+                  style={{ '--rail': railColor } as React.CSSProperties}
+                  className="bel-bout-card group block py-2.5 px-3.5 cursor-pointer text-left min-w-0"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-heading text-[7.5px] tracking-wider text-[#A7A095] uppercase">
-                      EVENT 0{i + 1}
+                    <span className="inline-flex items-center gap-1.5 font-heading text-[7.5px] tracking-[0.18em] text-[#A7A095] uppercase tabular-nums">
+                      <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ backgroundColor: railColor }} aria-hidden="true" />
+                      <span>EVENT 0{i + 1}</span>
                     </span>
-                    <span className="text-[#C5A15A] text-[9px] font-bold group-hover:translate-x-0.5 transition-transform">
+                    <span className="text-[#C5A15A] text-[10px] font-bold group-hover:translate-x-1 transition-transform duration-200">
                       →
                     </span>
                   </div>
-                  <div className="font-heading text-[8.5px] sm:text-[9.5px] font-bold text-[#F2E9D7] tracking-wider truncate uppercase mt-1 group-hover:text-[#C5A15A] transition-colors">
+                  <div className="font-heading text-[9px] sm:text-[10px] font-bold text-[#F2E9D7] tracking-wider truncate uppercase mt-1 group-hover:text-[#E2C37E] transition-colors">
                     {ev.name}
                   </div>
                   <div className="font-body text-[7.5px] sm:text-[8px] text-[#A7A095] truncate mt-0.5">
                     {ev.venue}
                   </div>
-                  <div className="flex items-center justify-between mt-1.5 pt-1 border-t border-white/5 text-[7.5px] sm:text-[8.5px] font-heading tracking-wider text-[#A7A095]">
+                  <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-dashed border-[#C5A15A]/22 text-[8px] sm:text-[8.5px] font-heading tracking-wider text-[#A7A095]">
                     <span>{ev.date}</span>
-                    <span className="text-[#C5A15A] font-bold">{ev.price}</span>
+                    <span className="text-[#E2C37E] font-bold tabular-nums">{ev.price}</span>
                   </div>
                 </a>
-              ))}
+                )
+              })}
             </div>
           </div>
 
           {/* Mobile-only VIP privileges card at bottom of scroll */}
-          <div className="mt-4 sm:mt-5 p-3.5 bg-[#141210]/90 border border-white/10 lg:hidden">
+          <div className="bel-ledger-crimson mt-4 sm:mt-5 p-3.5 lg:hidden">
             <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
               <div className="flex items-center gap-1.5">
                 <img src={belLogo} alt="BEL" className="w-3.5 h-3.5 object-contain" />

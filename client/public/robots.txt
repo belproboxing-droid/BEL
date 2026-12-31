@@ -1,4 +1,26 @@
 User-agent: *
 Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /scan
+Disallow: /recover
+Disallow: /reset-password
+Disallow: /t/
+
+# Explicit AI search & answer crawler access (private routes remain disallowed)
+User-agent: OAI-SearchBot
+User-agent: GPTBot
+User-agent: ChatGPT-User
+User-agent: ClaudeBot
+User-agent: PerplexityBot
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /scan
+Disallow: /recover
+Disallow: /reset-password
+Disallow: /t/
 
 Sitemap: https://www.belofficial.in/sitemap.xml

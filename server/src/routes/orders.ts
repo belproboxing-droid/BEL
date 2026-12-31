@@ -23,6 +23,8 @@ const OrderBody = z.object({
 
 const OrderIdParam = z.string().uuid()
 
+const MAX_OPEN_HOLDS = 2
+
 class SoldOutError extends Error {
   constructor(public readonly ticketTypeId: string) {
     super('SOLD_OUT')
@@ -181,6 +183,22 @@ export const orderRoutes: FastifyPluginAsync<OrderRouteDeps> = async (app, opts)
           error: 'QTY_LIMIT_EXCEEDED',
           ticketTypeId: exceeded.ticketTypeId,
           maxQty: 10,
+        })
+      }
+
+      // Anti-hoarding: cap concurrent unpaid holds per phone and per email.
+      const openHolds = await db.query<{ cnt: number }>(
+        `select count(*)::int as cnt
+           from orders
+          where status = 'held'
+            and hold_expires_at > now()
+            and (buyer_phone = $1 or lower(buyer_email) = lower($2))`,
+        [phone, email],
+      )
+      if ((openHolds.rows[0]?.cnt ?? 0) >= MAX_OPEN_HOLDS) {
+        return reply.code(429).send({
+          error: 'TOO_MANY_OPEN_HOLDS',
+          message: 'You already have unpaid bookings in progress. Complete or wait for them to expire.',
         })
       }
 

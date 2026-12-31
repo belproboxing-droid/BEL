@@ -57,7 +57,7 @@ const EnvSchema = z
     RAZORPAY_KEY_ID: z.string().trim().min(1, 'RAZORPAY_KEY_ID is required'),
     RAZORPAY_KEY_SECRET: z.string().trim().min(1, 'RAZORPAY_KEY_SECRET is required'),
     RAZORPAY_WEBHOOK_SECRET: z.string().trim().min(1, 'RAZORPAY_WEBHOOK_SECRET is required'),
-    ADMIN_TOKEN: z.string().trim().min(1, 'ADMIN_TOKEN is required'),
+    DATABASE_CA_CERT: z.preprocess(emptyToUndefined, z.string().trim().optional()),
     PUBLIC_APP_URL: z.preprocess(
       emptyToUndefined,
       z
@@ -111,7 +111,7 @@ export const env = {
   razorpayKeyId: parsed.data.RAZORPAY_KEY_ID,
   razorpayKeySecret: parsed.data.RAZORPAY_KEY_SECRET,
   razorpayWebhookSecret: parsed.data.RAZORPAY_WEBHOOK_SECRET,
-  adminToken: parsed.data.ADMIN_TOKEN,
+  databaseCaCert: parsed.data.DATABASE_CA_CERT,
   publicAppUrl: parsed.data.PUBLIC_APP_URL,
   allowedOrigins: parsed.data.ALLOWED_ORIGINS,
   holdMinutes: parsed.data.HOLD_MINUTES,

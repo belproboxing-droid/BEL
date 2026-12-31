@@ -35,6 +35,7 @@ function formatEventDate(iso: string): string {
 export default function RecoverPage({ onNavigateHome }: RecoverPageProps) {
   const [step, setStep] = useState<Step>('phone')
   const [phone, setPhone] = useState('')
+  const [email, setEmail] = useState('')
   const [otp, setOtp] = useState('')
   const [loading, setLoading] = useState(false)
   const [infoMessage, setInfoMessage] = useState<string | null>(null)
@@ -42,6 +43,7 @@ export default function RecoverPage({ onNavigateHome }: RecoverPageProps) {
   const [tickets, setTickets] = useState<RecoveredTicket[]>([])
 
   const cleanPhone = phone.replace(/\D/g, '').slice(-10)
+  const cleanEmail = email.trim().toLowerCase()
 
   const handleRequestOtp = async (e: FormEvent) => {
     e.preventDefault()
@@ -49,11 +51,15 @@ export default function RecoverPage({ onNavigateHome }: RecoverPageProps) {
       setErrorMessage('Enter a valid 10-digit Indian mobile number (starting with 6–9).')
       return
     }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErrorMessage('Enter the email address used during booking.')
+      return
+    }
     setLoading(true)
     setErrorMessage(null)
     setInfoMessage(null)
     try {
-      const res = await api.requestTicketRecovery(cleanPhone)
+      const res = await api.requestTicketRecovery(cleanPhone, cleanEmail)
       setPhone(cleanPhone)
       setOtp('')
       setInfoMessage(res.message || 'Check your email for the 6-digit verification code.')
@@ -70,7 +76,7 @@ export default function RecoverPage({ onNavigateHome }: RecoverPageProps) {
     setErrorMessage(null)
     setInfoMessage(null)
     try {
-      const res = await api.requestTicketRecovery(cleanPhone)
+      const res = await api.requestTicketRecovery(cleanPhone, cleanEmail)
       setInfoMessage(res.message || 'Check your email for a fresh 6-digit verification code.')
     } catch (err: unknown) {
       setErrorMessage(extractErrorMessage(err, 'Could not resend verification code. Please wait and try again.'))
@@ -89,7 +95,7 @@ export default function RecoverPage({ onNavigateHome }: RecoverPageProps) {
     setLoading(true)
     setErrorMessage(null)
     try {
-      const res = await api.verifyTicketRecovery(cleanPhone, cleanOtp)
+      const res = await api.verifyTicketRecovery(cleanPhone, cleanEmail, cleanOtp)
       setTickets(res.tickets)
       setStep('tickets')
       setInfoMessage(null)
@@ -228,6 +234,25 @@ export default function RecoverPage({ onNavigateHome }: RecoverPageProps) {
                     className="w-full border border-[#C5A15A]/35 bg-[#0B0B0A] px-3.5 py-2.5 font-mono text-base tracking-wider text-[#F2E9D7] placeholder:text-[#A7A095]/40 focus:border-[#C5A15A] focus:outline-none"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="recover-email"
+                  className="block font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#C5A15A]"
+                >
+                  BOOKING EMAIL
+                </label>
+                <input
+                  id="recover-email"
+                  type="email"
+                  autoComplete="email"
+                  maxLength={160}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="mt-1.5 w-full border border-[#C5A15A]/35 bg-[#0B0B0A] px-3.5 py-2.5 font-mono text-base text-[#F2E9D7] placeholder:text-[#A7A095]/40 focus:border-[#C5A15A] focus:outline-none"
+                />
               </div>
 
               <button

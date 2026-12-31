@@ -5,7 +5,7 @@ import belLogo from '../assets/images/bel-logo.webp'
 import ticketsBg from '../assets/images/tickets-arena-bg.webp'
 
 interface TicketPageProps {
-  code?: string
+  code: string
   onNavigateHome?: () => void
 }
 
@@ -13,19 +13,6 @@ type FetchResult =
   | { kind: 'ok'; code: string; ticket: TicketView }
   | { kind: 'not_found'; code: string }
   | { kind: 'error'; code: string; message: string }
-
-function resolveTicketCode(propCode?: string): string {
-  if (propCode !== undefined) return propCode.trim().toUpperCase()
-  const hash = window.location.hash
-  if (hash.startsWith('#/t/')) {
-    return decodeURIComponent(hash.slice(4).split(/[?#]/)[0] ?? '').trim().toUpperCase()
-  }
-  const path = window.location.pathname
-  if (path.startsWith('/t/')) {
-    return decodeURIComponent(path.slice(3).split(/[?#]/)[0] ?? '').trim().toUpperCase()
-  }
-  return ''
-}
 
 function formatEventDate(iso: string): string {
   const date = new Date(iso)
@@ -56,7 +43,7 @@ function formatTimestamp(iso: string | null): string {
 }
 
 export default function TicketPage({ code, onNavigateHome }: TicketPageProps) {
-  const resolvedCode = resolveTicketCode(code)
+  const resolvedCode = code
   const [reloadKey, setReloadKey] = useState(0)
   const [result, setResult] = useState<FetchResult | null>(null)
 

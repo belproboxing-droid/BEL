@@ -2,6 +2,7 @@ import 'dotenv/config'
 import { randomBytes, scrypt } from 'node:crypto'
 import { promisify } from 'node:util'
 import pg from 'pg'
+import { connectionOptions } from '../src/connection.js'
 
 const scryptAsync = promisify(scrypt)
 const SCRYPT_KEYLEN = 64
@@ -50,8 +51,7 @@ const derived = (await scryptAsync(password, salt, SCRYPT_KEYLEN)) as Buffer
 const passwordHash = `${salt}:${derived.toString('hex')}`
 
 const pool = new pg.Pool({
-  connectionString,
-  ssl: /localhost|127\.0\.0\.1/.test(connectionString) ? undefined : { rejectUnauthorized: false },
+  ...connectionOptions(connectionString),
   max: 1,
 })
 

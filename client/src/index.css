@@ -27,6 +27,7 @@
 html {
   background-color: #0B0B0A;
   overflow-x: clip;
+  scroll-padding-block-start: 76px;
 }
 
 body {
@@ -62,14 +63,21 @@ body {
     min-height: 100dvh;
     background: var(--bg, #0B0B0A);   /* must be opaque so the next one covers it */
     border-radius: 28px 28px 0 0;
-    box-shadow: 0 -24px 60px rgba(0, 0, 0, 0.65);  /* shadow on the incoming section */
+    box-shadow: 0 -10px 26px rgba(0, 0, 0, 0.48);  /* lightweight shadow on the incoming section */
     border-top: 1px solid rgba(197, 161, 90, 0.22);
+    contain: layout style;
   }
 
   .panel:first-child {
     border-radius: 0;
     box-shadow: none;
     border-top: none;
+  }
+
+  /* Final section scrolls normally into Footer to prevent sticky release hitch */
+  #contact.panel {
+    position: relative !important;
+    top: auto;
   }
 
   /* Ensure each successive panel paints cleanly above earlier panels on desktop */
@@ -125,4 +133,531 @@ body {
   font-weight: 900;
   letter-spacing: 0.05em;
   text-transform: uppercase;
+}
+
+/* Signature BEL chamfered buttons with diagonal hover glaze sweep */
+.bel-btn-gold,
+.bel-btn-black {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), filter 160ms ease, box-shadow 180ms ease, color 160ms ease;
+}
+
+.bel-btn-gold > *,
+.bel-btn-black > * {
+  position: relative;
+  z-index: 2;
+}
+
+.bel-btn-gold {
+  background: linear-gradient(135deg, #E2C37E 0%, #C5A15A 52%, #A6823D 100%);
+  color: #0B0B0A;
+}
+
+.bel-btn-gold::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(110deg, transparent 20%, rgba(255, 250, 232, 0.55) 50%, transparent 80%);
+  transform: translateX(-130%);
+  transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.bel-btn-black {
+  background: linear-gradient(135deg, rgba(229, 199, 132, 0.72) 0%, rgba(197, 161, 90, 0.4) 55%, rgba(140, 107, 55, 0.68) 100%);
+  color: #F2E9D7;
+}
+
+.bel-btn-black::before {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  z-index: 0;
+  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 7px 100%, 0 calc(100% - 7px));
+  background: linear-gradient(145deg, #161411 0%, #0B0B0A 65%, #12100E 100%);
+  pointer-events: none;
+  transition: background 180ms ease;
+}
+
+.bel-btn-black::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(110deg, transparent 20%, rgba(229, 199, 132, 0.28) 50%, transparent 80%);
+  transform: translateX(-130%);
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .bel-btn-gold:hover:not(:disabled)::after,
+  .bel-btn-black:hover:not(:disabled)::after {
+    transform: translateX(130%);
+  }
+
+  .bel-btn-gold:hover:not(:disabled) {
+    filter: brightness(1.06);
+    box-shadow: 0 6px 22px rgba(197, 161, 90, 0.3);
+  }
+
+  .bel-btn-black:hover:not(:disabled) {
+    color: #E8CF96;
+    background: linear-gradient(135deg, rgba(229, 199, 132, 0.95) 0%, rgba(197, 161, 90, 0.65) 55%, rgba(197, 161, 90, 0.9) 100%);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  }
+}
+
+.bel-btn-gold:active:not(:disabled),
+.bel-btn-black:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bel-btn-gold,
+  .bel-btn-gold::after,
+  .bel-btn-black,
+  .bel-btn-black::before,
+  .bel-btn-black::after,
+  .bel-ledger,
+  .bel-ledger::after,
+  .bel-cell,
+  .bel-cell::after,
+  .bel-bout-card,
+  .bel-bout-card::after,
+  .bel-tier,
+  .bel-tier::after,
+  .bel-nav-link,
+  .bel-nav-link::after,
+  .bel-nav-partner,
+  .bel-footer-link,
+  .bel-footer-link::after {
+    transition: none !important;
+  }
+}
+
+/* ── Editorial Fight-Night Ledger Surface System ── */
+@layer components {
+  /* Open-edge dark ledger surface with animated top gold beam */
+  .bel-ledger {
+    position: relative;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: linear-gradient(180deg, rgba(24, 22, 19, 0.86) 0%, rgba(12, 11, 10, 0.94) 100%);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 10px 26px rgba(0, 0, 0, 0.45);
+    transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), box-shadow 180ms cubic-bezier(0.2, 0, 0, 1), background-color 180ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .bel-ledger::after {
+    content: '';
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 12px;
+    height: 2px;
+    background: linear-gradient(90deg, rgba(197, 161, 90, 0.95), rgba(232, 200, 135, 0.55));
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+    pointer-events: none;
+    border-radius: 999px;
+  }
+
+  [dir='rtl'] .bel-ledger::after {
+    transform-origin: right center;
+  }
+
+  .bel-ledger-hover {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  @media (hover: hover) {
+    .bel-ledger-hover:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 0 0 1px rgba(197, 161, 90, 0.36), 0 16px 32px rgba(0, 0, 0, 0.55);
+    }
+
+    .bel-ledger-hover:hover::after {
+      transform: scaleX(1);
+    }
+  }
+
+  a.bel-ledger-hover:not(:disabled):active,
+  button.bel-ledger-hover:not(:disabled):active {
+    transform: scale(0.96);
+    transition-duration: 150ms;
+  }
+
+  /* Rich oxblood editorial callout (full subtle ring + background tint, no side bar) */
+  .bel-ledger-crimson {
+    position: relative;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: linear-gradient(135deg, rgba(74, 30, 27, 0.56) 0%, rgba(20, 14, 13, 0.88) 58%, rgba(12, 11, 10, 0.92) 100%);
+    box-shadow: 0 0 0 1px rgba(168, 42, 42, 0.36), 0 10px 24px rgba(0, 0, 0, 0.42);
+  }
+
+  /* Right-edge open editorial accent (Hero motto — lets photo breathe) */
+  .bel-ledger-trail {
+    border-inline-end: 2px solid #C5A15A;
+    background: linear-gradient(270deg, rgba(11, 11, 10, 0.86) 0%, rgba(11, 11, 10, 0.52) 65%, transparent 100%);
+  }
+
+  /* Elevated ringside spotlight card (active center team) */
+  .bel-ledger-active {
+    position: relative;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background:
+      radial-gradient(ellipse 85% 48% at 50% 0%, rgba(197, 161, 90, 0.24) 0%, transparent 72%),
+      linear-gradient(180deg, #1E1912 0%, #0B0B0A 72%);
+    box-shadow: 0 0 0 1px rgba(197, 161, 90, 0.52), 0 18px 42px rgba(197, 161, 90, 0.18), 0 12px 28px rgba(0, 0, 0, 0.65);
+  }
+
+  .bel-ledger-active::after {
+    content: '';
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline: 18px;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, #E2C37E, transparent);
+    border-radius: 999px;
+    pointer-events: none;
+  }
+
+  /* Minimal open-edge tile (stats, city trials, quick links) */
+  .bel-cell {
+    position: relative;
+    overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: rgba(20, 18, 16, 0.78);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+    transition: transform 160ms cubic-bezier(0.2, 0, 0, 1), background-color 160ms cubic-bezier(0.2, 0, 0, 1), box-shadow 160ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .bel-cell::after {
+    content: '';
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline: 0;
+    height: 2px;
+    background: linear-gradient(90deg, #A82A2A, #C5A15A, #E8CF96);
+    transform: scaleX(0);
+    transform-origin: center;
+    transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
+    pointer-events: none;
+  }
+
+  .bel-cell-gold {
+    background: linear-gradient(180deg, rgba(197, 161, 90, 0.16) 0%, rgba(22, 18, 13, 0.90) 100%);
+    box-shadow: 0 0 0 1px rgba(197, 161, 90, 0.36);
+  }
+
+  @media (hover: hover) {
+    a.bel-cell:hover,
+    button.bel-cell:hover,
+    .bel-cell-hover:hover {
+      transform: translateY(-2px);
+      background-color: rgba(28, 24, 19, 0.92);
+      box-shadow: 0 0 0 1px rgba(197, 161, 90, 0.42), 0 10px 22px rgba(0, 0, 0, 0.45);
+    }
+
+    a.bel-cell:hover::after,
+    button.bel-cell:hover::after,
+    .bel-cell-hover:hover::after {
+      transform: scaleX(1);
+    }
+  }
+
+  a.bel-cell:not(:disabled):active,
+  button.bel-cell:not(:disabled):active {
+    transform: scale(0.96);
+    transition-duration: 150ms;
+  }
+
+  /* Connected warm-ivory editorial strip (replaces 3 separate boxes) */
+  .bel-band-ivory {
+    border-radius: 6px;
+    border-block-start: 2px solid #8C6B37;
+    background: linear-gradient(180deg, #F1EAE0 0%, #E3D9C7 100%);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  }
+
+  /* Broadcast bout-pass ticket stub (ambient corner tint + bottom hover sweep) */
+  .bel-bout-card {
+    position: relative;
+    overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background:
+      linear-gradient(155deg, color-mix(in srgb, var(--rail, #C5A15A) 13%, transparent) 0%, transparent 48%),
+      linear-gradient(180deg, rgba(24, 21, 18, 0.94) 0%, rgba(12, 11, 10, 0.97) 100%);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 20px rgba(0, 0, 0, 0.42);
+    transition: transform 160ms cubic-bezier(0.2, 0, 0, 1), box-shadow 180ms cubic-bezier(0.2, 0, 0, 1), background-color 180ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .bel-bout-card::after {
+    content: '';
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline: 0;
+    height: 2px;
+    background: var(--rail, #C5A15A);
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+    pointer-events: none;
+  }
+
+  [dir='rtl'] .bel-bout-card::after {
+    transform-origin: right center;
+  }
+
+  @media (hover: hover) {
+    .bel-bout-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--rail, #C5A15A) 55%, transparent), 0 14px 28px rgba(0, 0, 0, 0.56);
+    }
+
+    .bel-bout-card:hover::after {
+      transform: scaleX(1);
+    }
+  }
+
+  .bel-bout-card:not(:disabled):active {
+    transform: scale(0.96);
+    transition-duration: 150ms;
+  }
+
+  /* Ranked editorial Sponsorship Tier card */
+  .bel-tier {
+    position: relative;
+    overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.38);
+    transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), box-shadow 200ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .bel-tier::after {
+    content: '';
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline: 0;
+    height: 3px;
+    background: #0B0B0A;
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform 240ms cubic-bezier(0.2, 0, 0, 1);
+    pointer-events: none;
+  }
+
+  [dir='rtl'] .bel-tier::after {
+    transform-origin: right center;
+  }
+
+  .bel-tier-gold {
+    border-block-start: 3px solid #7D1B1B;
+    background: linear-gradient(145deg, #E2C37E 0%, #C5A15A 56%, #AA843C 100%);
+    color: #0B0B0A;
+  }
+
+  .bel-tier-ivory {
+    border-block-start: 3px solid #8C6B37;
+    background: linear-gradient(145deg, #F3EDE2 0%, #E6DDCC 100%);
+    color: #0B0B0A;
+  }
+
+  .bel-tier-brass {
+    border-block-start: 3px solid #4A1E1B;
+    background: linear-gradient(145deg, #DFC58E 0%, #C9A867 100%);
+    color: #0B0B0A;
+  }
+
+  .bel-tier-stone {
+    border-block-start: 3px solid #4A1E1B;
+    background: linear-gradient(145deg, #E6DFD3 0%, #D5CBBB 100%);
+    color: #0B0B0A;
+  }
+
+  @media (hover: hover) {
+    .bel-tier:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 16px 32px rgba(0, 0, 0, 0.50);
+    }
+
+    .bel-tier:hover::after {
+      transform: scaleX(1);
+    }
+  }
+
+  /* Crisp rounded-xs micro tag/badge (keeps chamfer exclusively for buttons) */
+  .bel-tag {
+    border-radius: 3px;
+  }
+
+  /* Full-bleed editorial top-bar navigation typography & flush baseline indicator */
+  .bel-nav-font {
+    font-family: "Archivo", system-ui, sans-serif;
+    font-stretch: 112%;
+  }
+
+  .bel-nav-meta {
+    font-family: "Figtree", system-ui, sans-serif;
+  }
+
+  .bel-nav-bar {
+    background: linear-gradient(180deg, rgba(11, 11, 10, 0.88) 0%, rgba(11, 11, 10, 0.72) 100%);
+    backdrop-filter: blur(12px);
+    border-block-end: 1px solid rgba(197, 161, 90, 0.16);
+  }
+
+  .bel-nav-bar::before {
+    content: '';
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent 0%, rgba(197, 161, 90, 0.45) 50%, transparent 100%);
+    pointer-events: none;
+  }
+
+  .bel-nav-link {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    height: 100%;
+    white-space: nowrap;
+    font-family: "Archivo", system-ui, sans-serif;
+    font-stretch: 112%;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #A7A095;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 160ms cubic-bezier(0.2, 0, 0, 1), transform 150ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .bel-nav-link::after {
+    content: '';
+    position: absolute;
+    inset-block-end: -1px;
+    inset-inline: 0;
+    height: 2px;
+    background: linear-gradient(90deg, #C5A15A, #E8CF96);
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+    pointer-events: none;
+  }
+
+  [dir='rtl'] .bel-nav-link::after {
+    transform-origin: right center;
+  }
+
+  .bel-nav-link[data-active='true'] {
+    color: #F2E9D7;
+  }
+
+  .bel-nav-link[data-active='true']::after {
+    transform: scaleX(1);
+  }
+
+  @media (hover: hover) {
+    .bel-nav-link:hover {
+      color: #F2E9D7;
+    }
+
+    .bel-nav-link:hover::after {
+      transform: scaleX(1);
+    }
+  }
+
+  .bel-nav-link:active {
+    transform: scale(0.96);
+  }
+
+  .bel-nav-partner {
+    -webkit-tap-highlight-color: transparent;
+    transition: opacity 160ms cubic-bezier(0.2, 0, 0, 1), transform 150ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .bel-nav-partner:active {
+    transform: scale(0.96);
+  }
+
+  /* Matching full-bleed editorial footer top gold thread */
+  .bel-footer-bar {
+    background: linear-gradient(180deg, #0E0D0B 0%, #0B0B0A 100%);
+    border-block-start: 1px solid rgba(197, 161, 90, 0.18);
+  }
+
+  .bel-footer-bar::before {
+    content: '';
+    position: absolute;
+    inset-block-start: -1px;
+    inset-inline: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent 0%, rgba(197, 161, 90, 0.52) 50%, transparent 100%);
+    pointer-events: none;
+  }
+
+  .bel-footer-link {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    padding-block: 6px;
+    white-space: nowrap;
+    font-family: "Archivo", system-ui, sans-serif;
+    font-stretch: 112%;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #A7A095;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 160ms cubic-bezier(0.2, 0, 0, 1), transform 150ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .bel-footer-link::after {
+    content: '';
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline: 0;
+    height: 1.5px;
+    background: linear-gradient(90deg, #C5A15A, #E8CF96);
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
+    pointer-events: none;
+  }
+
+  [dir='rtl'] .bel-footer-link::after {
+    transform-origin: right center;
+  }
+
+  @media (hover: hover) {
+    .bel-footer-link:hover {
+      color: #F2E9D7;
+    }
+
+    .bel-footer-link:hover::after {
+      transform: scaleX(1);
+    }
+  }
+
+  .bel-footer-link:active {
+    transform: scale(0.96);
+  }
 }

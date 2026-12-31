@@ -16,27 +16,17 @@ gsap.registerPlugin(ScrollTrigger)
 
 const cities = [
   { city: 'CHENNAI', franchise: 'CAPTAINS', date: 'MAR 06', logo: chennaiLogo, team: 'Chennai Captains' },
-  { city: 'COIMBATORE', franchise: 'KINGS', date: 'MAR 27', logo: kovaiLogo, team: 'Kovai Kings' },
-  { city: 'MADURAI', franchise: 'MAVERICKS', date: 'APR 03', logo: maduraiLogo, team: 'Madurai Mavericks' },
-  { city: 'TRICHY', franchise: 'TITANS', date: 'APR 24', logo: trichyLogo, team: 'Trichy Titans' },
-  { city: 'SALEM', franchise: 'SOLDIERS', date: 'MAY 01', logo: salemLogo, team: 'Salem Soldiers' },
-  { city: 'KANYAKUMARI', franchise: 'KNIGHTS', date: 'MAY 15', logo: kumariLogo, team: 'Kumari Knights' },
+  { city: 'COIMBATORE', franchise: 'KINGS', date: 'APR 03 · CHENNAI', logo: kovaiLogo, team: 'Kovai Kings' },
+  { city: 'MADURAI', franchise: 'MAVERICKS', date: 'MAY 01', logo: maduraiLogo, team: 'Madurai Mavericks' },
+  { city: 'TRICHY', franchise: 'TITANS', date: 'JUN 12', logo: trichyLogo, team: 'Trichy Titans' },
+  { city: 'SALEM', franchise: 'SOLDIERS', date: 'JUL 03', logo: salemLogo, team: 'Salem Soldiers' },
+  { city: 'KANYAKUMARI', franchise: 'KNIGHTS', date: 'JUL 24', logo: kumariLogo, team: 'Kumari Knights' },
 ]
 
 const season1QuickLinks = [
-  { id: 'launch', label: 'Inauguration', date: 'DEC 26' },
-  { id: 'new-year', label: 'New Year Party', date: 'DEC 31' },
-  { id: 'camp', label: 'Training Camp', date: 'FEB 13–27' },
-  { id: 'selection', label: 'Selection Tour', date: 'MAR 06–MAY 15' },
-  { id: 'finale', label: 'Grand Finale', date: 'JUN 12', gold: true },
-]
-
-const season2QuickLinks = [
-  { id: 's2-launch', label: 'Grand Launch', date: 'JUL 31' },
-  { id: 's2-camp', label: 'Training Camp', date: 'AUG 07–21' },
-  { id: 's2-selection', label: 'Selection Tour', date: 'AUG 28–NOV 27' },
-  { id: 's2-finale', label: 'S2 Grand Finale', date: 'DEC 18', gold: true },
-  { id: 's2-party', label: 'BEL Success Party', date: "JAN 01 '28" },
+  { id: 'launch', label: 'Inauguration', date: 'FEB 06' },
+  { id: 'selection', label: 'Selection Tour', date: 'MAR 06–JUL 24' },
+  { id: 'finale', label: 'Grand Finale', date: 'AUG 15', gold: true },
 ]
 
 const MONTHS = [
@@ -55,7 +45,7 @@ const MONTHS = [
 ]
 
 const WD = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
-const EV_KEY = 'bel_flipcal_events_v1'
+const EV_KEY = 'bel_flipcal_events_v3'
 
 type EventsMap = Record<string, string[]>
 
@@ -66,72 +56,36 @@ function keyFor(y: number, m: number, d: number): string {
 function buildDefaultEvents(): EventsMap {
   const map: EventsMap = {}
 
-  // Season 1 Dates
-  map[keyFor(2026, 11, 26)] = ['S1: BEL Inauguration — YMCA, Chennai']
-  map[keyFor(2026, 11, 31)] = ['S1: New Year Party — Beach House ECR, Chennai']
-
-  // S1 Training Camp: Feb 13–27, 2027
-  for (let d = 13; d <= 27; d++) {
-    map[keyFor(2027, 1, d)] = ['S1: Training Camp — BEL Academy, Chennai']
-  }
-
+  // Season 1 Dates (months are 0-indexed: 1=Feb, 2=Mar, 3=Apr, 4=May, 5=Jun, 6=Jul, 7=Aug)
+  map[keyFor(2027, 1, 6)] = ['S1: BEL Launch / Inauguration — YMCA, Chennai']
   map[keyFor(2027, 2, 6)] = ['S1: Chennai Selection — YMCA, Chennai']
-  map[keyFor(2027, 2, 27)] = ['S1: Coimbatore Selection']
-  map[keyFor(2027, 3, 3)] = ['S1: Madurai Selection']
-  map[keyFor(2027, 3, 24)] = ['S1: Trichy Selection']
-  map[keyFor(2027, 4, 1)] = ['S1: Salem Selection']
-  map[keyFor(2027, 4, 15)] = ['S1: Kanyakumari Selection']
-  map[keyFor(2027, 5, 12)] = ['S1: Grand Finale — Jawaharlal Nehru Indoor Stadium, Chennai']
-
-  // Season 2 Dates
-  map[keyFor(2027, 6, 31)] = ['S2: Grand Launch']
-
-  // S2 Training Camp: Aug 7–21, 2027
-  for (let d = 7; d <= 21; d++) {
-    map[keyFor(2027, 7, d)] = ['S2: Training Camp']
-  }
-
-  map[keyFor(2027, 7, 28)] = ['S2: Chennai Selection']
-  map[keyFor(2027, 8, 18)] = ['S2: Coimbatore Selection']
-  map[keyFor(2027, 9, 9)] = ['S2: Madurai Selection']
-  map[keyFor(2027, 9, 30)] = ['S2: Trichy Selection']
-  map[keyFor(2027, 10, 6)] = ['S2: Salem Selection']
-  map[keyFor(2027, 10, 27)] = ['S2: Kanyakumari Selection']
-  map[keyFor(2027, 11, 18)] = ['S2: Season 2 Grand Finale']
-  map[keyFor(2028, 0, 1)] = ['S2: BEL Success Party']
+  map[keyFor(2027, 3, 3)] = ['S1: Coimbatore Selection (Chennai)']
+  map[keyFor(2027, 4, 1)] = ['S1: Madurai Selection — Anna Stadium, Madurai']
+  map[keyFor(2027, 5, 12)] = ['S1: Trichy Selection — YMCA, Trichy']
+  map[keyFor(2027, 6, 3)] = ['S1: Salem Selection — Mahatma Gandhi Stadium, Salem']
+  map[keyFor(2027, 6, 24)] = ['S1: Kumari Selection — Anna Stadium, Nagercoil, Kanyakumari']
+  map[keyFor(2027, 7, 15)] = ['S1: Grand Finale — Jawaharlal Nehru Indoor Stadium, Chennai']
 
   return map
 }
 
 const MONTH_EVENTS: Record<string, string> = {
-  '2026-11': 'INAUGURATION · NY PARTY',
-  '2027-1': 'TRAINING CAMP',
+  '2027-1': 'INAUGURATION',
   '2027-2': 'SELECTION TOUR',
   '2027-3': 'SELECTION TOUR',
   '2027-4': 'SELECTION TOUR',
-  '2027-5': 'GRAND FINALE',
-  '2027-6': 'S2 GRAND LAUNCH',
-  '2027-7': 'S2 CAMP · SELECTION',
-  '2027-8': 'S2 SELECTION TOUR',
-  '2027-9': 'S2 SELECTION TOUR',
-  '2027-10': 'S2 SELECTION TOUR',
-  '2027-11': 'S2 GRAND FINALE',
-  '2028-0': 'BEL SUCCESS PARTY',
+  '2027-5': 'SELECTION TOUR',
+  '2027-6': 'SELECTION TOUR',
+  '2027-7': 'GRAND FINALE',
 }
 
 const SELECTION_PLACES: Record<string, string> = {
   '2027-2-6': 'CHENNAI',
-  '2027-2-27': 'COIMBATORE',
-  '2027-3-3': 'MADURAI',
-  '2027-3-24': 'TRICHY',
-  '2027-4-1': 'SALEM',
-  '2027-4-15': 'KANYAKUMARI',
-  '2027-7-28': 'CHENNAI',
-  '2027-8-18': 'COIMBATORE',
-  '2027-9-9': 'MADURAI',
-  '2027-9-30': 'TRICHY',
-  '2027-10-6': 'SALEM',
-  '2027-10-27': 'KANYAKUMARI',
+  '2027-3-3': 'COIMBATORE',
+  '2027-4-1': 'MADURAI',
+  '2027-5-12': 'TRICHY',
+  '2027-6-3': 'SALEM',
+  '2027-6-24': 'KUMARI',
 }
 
 function loadInitialEvents(): EventsMap {
@@ -154,14 +108,13 @@ interface FaceData {
 export default function UpcomingEvents() {
   const sectionRef = useRef<HTMLElement>(null)
   const [events] = useState<EventsMap>(() => loadInitialEvents())
-  const [view, setView] = useState<FaceData>({ y: 2026, m: 11 })
+  const [view, setView] = useState<FaceData>({ y: 2027, m: 1 })
   const [rotation, setRotation] = useState(0)
-  const [faceA, setFaceA] = useState<FaceData>({ y: 2026, m: 11 })
-  const [faceB, setFaceB] = useState<FaceData>({ y: 2026, m: 11 })
+  const [faceA, setFaceA] = useState<FaceData>({ y: 2027, m: 1 })
+  const [faceB, setFaceB] = useState<FaceData>({ y: 2027, m: 1 })
   const [panelOpen, setPanelOpen] = useState(false)
   const [curKey, setCurKey] = useState<string | null>(null)
   const [selectedDateLabel, setSelectedDateLabel] = useState('—')
-  const [comingSoonEvent, setComingSoonEvent] = useState<{ label: string; date: string } | null>(null)
   const closeTimerRef = useRef<number | null>(null)
   const calendarColumnRef = useRef<HTMLDivElement>(null)
 
@@ -215,15 +168,6 @@ export default function UpcomingEvents() {
   }, [])
 
   useEffect(() => {
-    if (!comingSoonEvent) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setComingSoonEvent(null)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [comingSoonEvent])
-
-  useEffect(() => {
     return () => {
       if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current)
     }
@@ -237,9 +181,10 @@ export default function UpcomingEvents() {
     }
   }, [events])
 
-  const isFaceAVisible = Math.abs((rotation / 180) % 2) === 0
+  const isFaceAVisible = Math.abs(Math.round(rotation / 180)) % 2 === 0
 
   const go = (dir: -1 | 1) => {
+    cancelClose()
     let nm = view.m + dir
     let ny = view.y
     if (nm < 0) {
@@ -257,10 +202,13 @@ export default function UpcomingEvents() {
     }
     setRotation((prev) => prev + dir * 180)
     setView({ y: ny, m: nm })
+    setPanelOpen(false)
+    setCurKey(null)
   }
 
   const jumpToMonth = (targetY: number, targetM: number) => {
     if (targetY === view.y && targetM === view.m) return
+    cancelClose()
     const currentTotal = view.y * 12 + view.m
     const targetTotal = targetY * 12 + targetM
     const dir = targetTotal > currentTotal ? 1 : -1
@@ -272,6 +220,8 @@ export default function UpcomingEvents() {
     }
     setRotation((prev) => prev + dir * 180)
     setView({ y: targetY, m: targetM })
+    setPanelOpen(false)
+    setCurKey(null)
   }
 
   const cancelClose = () => {
@@ -343,6 +293,7 @@ export default function UpcomingEvents() {
               m === today.getMonth() &&
               dayNum === today.getDate()
             const k = keyFor(y, m, dayNum)
+            const isSelected = panelOpen && curKey === k
             const dayEvents = events[k] || []
             const hasEvents = dayEvents.length > 0
             const placeTag = SELECTION_PLACES[k]
@@ -350,7 +301,7 @@ export default function UpcomingEvents() {
             return (
               <div
                 key={k}
-                className={`cell${isToday ? ' today' : ''}${hasEvents ? ' has-event' : ''}`}
+                className={`cell${isToday ? ' today' : ''}${hasEvents ? ' has-event' : ''}${isSelected ? ' selected' : ''}`}
                 onMouseEnter={() => openPanel(y, m, dayNum)}
                 onMouseLeave={scheduleClose}
                 onClick={() => openPanel(y, m, dayNum)}
@@ -371,41 +322,27 @@ export default function UpcomingEvents() {
   }
 
   const currentList = curKey ? events[curKey] || [] : []
-  const isSeason2 = (view.y === 2027 && view.m >= 6) || view.y >= 2028
-  const quickLinks = isSeason2 ? season2QuickLinks : season1QuickLinks
 
   const renderQuickTicketPills = (visibilityClass: string) => (
-    <div className={`w-full max-w-[492px] grid-cols-2 sm:grid-cols-6 gap-2 ${visibilityClass}`}>
-      {quickLinks.map((item, idx) => (
+    <div className={`w-full max-w-[492px] grid-cols-1 sm:grid-cols-3 gap-2 ${visibilityClass}`}>
+      {season1QuickLinks.map((item) => (
         <a
           key={item.id}
-          href={isSeason2 ? '#events' : `#/tickets?id=${item.id}`}
-          onClick={(e) => {
-            if (isSeason2) {
-              e.preventDefault()
-              setComingSoonEvent({ label: item.label, date: item.date })
-            }
-          }}
-          className={`group flex flex-col items-center justify-center text-center px-2.5 py-2 border transition-all duration-200 cursor-pointer ${
-            idx < 3 ? 'sm:col-span-2' : 'sm:col-span-3'
-          } ${
-            idx === quickLinks.length - 1 ? 'col-span-2 ' : ''
-          }${
+          href={`#/tickets?id=${item.id}`}
+          className={`bel-cell group flex flex-col items-center justify-center text-center px-2.5 py-2 cursor-pointer ${
             item.gold
-              ? 'border-[#C5A15A]/70 bg-[#1f1b12]/90 text-[#E8C887] hover:bg-[#C5A15A] hover:text-[#0B0B0A]'
-              : 'border-white/12 bg-[#141210]/85 text-[#F2E9D7] hover:border-[#C5A15A]/60 hover:bg-[#1a1714]'
+              ? 'bel-cell-gold text-[#E8C887]'
+              : 'text-[#F2E9D7]'
           }`}
         >
           <span
             className={`font-heading text-[8px] font-bold tracking-[0.16em] uppercase ${
-              item.gold
-                ? 'text-[#C5A15A] group-hover:text-[#0B0B0A]'
-                : 'text-[#C5A15A]'
+              item.gold ? 'text-[#E8C887]' : 'text-[#C5A15A]'
             }`}
           >
             {item.date}
           </span>
-          <span className="font-heading text-[9.5px] font-semibold tracking-[0.12em] uppercase mt-0.5 leading-tight">
+          <span className="font-heading text-[9.5px] font-semibold tracking-[0.12em] uppercase mt-0.5 leading-tight group-hover:text-[#E8CF96] transition-colors">
             {item.label}
           </span>
         </a>
@@ -417,11 +354,11 @@ export default function UpcomingEvents() {
     <ScrollTypeSection
       id="events"
       sectionRef={sectionRef}
-      className="panel relative min-h-screen overflow-hidden bg-[#0B0B0A] text-[#F2E9D7] [isolation:isolate]"
+      className="panel relative min-h-screen overflow-clip bg-[#0B0B0A] text-[#F2E9D7] [isolation:isolate]"
       style={{ '--bg': '#0B0B0A' } as React.CSSProperties}
     >
       <PunchAnimation containerRef={sectionRef} />
-      <div className="relative z-10 mx-auto w-full max-w-[1440px] flex flex-col justify-center min-h-screen px-5 sm:px-10 lg:px-16 py-8 lg:py-10">
+      <div className="relative z-10 mx-auto w-full max-w-[1440px] flex flex-col justify-center min-h-screen px-5 sm:px-10 lg:px-16 py-6 lg:py-8">
 
         {/* Eyebrow */}
         <div className="flex items-center gap-2 mb-3">
@@ -458,12 +395,12 @@ export default function UpcomingEvents() {
                 start={0.28}
                 end={0.55}
               >
-                DEC 26, 2026 · YMCA, CHENNAI
+                FEB 06, 2027 · YMCA, CHENNAI
               </ScrollTypeText>
             </div>
 
-            {/* 3 experience cards */}
-            <div className="grid grid-cols-3 gap-2">
+            {/* 3-column connected ivory experience strip */}
+            <div className="bel-band-ivory grid grid-cols-3 divide-x divide-[#0B0B0A]/15 text-[#0B0B0A]">
               {[
                 ['VENUE', 'YMCA, CHENNAI', 'OFFICIAL VENUE'],
                 ['EXHIBITION', 'BEL DEMO FIGHT', 'OFFICIAL BOUT'],
@@ -471,7 +408,7 @@ export default function UpcomingEvents() {
               ].map(([label, value, sub]) => (
                 <div
                   key={label}
-                  className="bg-[#EAE2D2] p-2.5 text-center text-[#0B0B0A] shadow-[0_6px_18px_rgba(0,0,0,.7)] flex flex-col justify-between gap-1"
+                  className="p-2.5 text-center flex flex-col justify-between gap-1 min-w-0"
                 >
                   <span className="block font-heading text-[7.5px] tracking-[.16em] text-[#5A544C] uppercase">{label}</span>
                   <span className="block font-display text-[11px] sm:text-xs font-bold uppercase leading-tight">{value}</span>
@@ -485,14 +422,14 @@ export default function UpcomingEvents() {
               <div className="flex items-center gap-2.5 flex-wrap">
                 <a
                   href="#/tickets?id=launch"
-                  className="inline-flex items-center gap-2 border border-[#C5A15A] bg-[#C5A15A] px-4 py-2 font-heading text-[10.5px] font-semibold tracking-[0.2em] text-[#0B0B0A] uppercase transition-all duration-300 hover:brightness-110 shadow-[0_4px_16px_rgba(197,161,90,0.3)]"
+                  className="bel-btn-gold group inline-flex items-center gap-2 px-4 py-2 font-heading text-[10.5px] font-semibold tracking-[0.2em] uppercase"
                 >
                   <span>BOOK PASSES</span>
-                  <span>→</span>
+                  <span className="transition-transform duration-300 group-hover:translate-x-0.5">→</span>
                 </a>
                 <a
                   href="#/tickets?id=finale"
-                  className="inline-flex items-center gap-2 border border-white/20 bg-[#161513]/80 px-4 py-2 font-heading text-[10.5px] font-semibold tracking-[0.2em] text-[#F2E9D7] uppercase transition-all duration-300 hover:border-[#C5A15A] hover:text-[#C5A15A]"
+                  className="bel-btn-black inline-flex items-center gap-2 px-4 py-2 font-heading text-[10.5px] font-semibold tracking-[0.2em] uppercase"
                 >
                   <span>FINALE PASSES</span>
                 </a>
@@ -523,19 +460,19 @@ export default function UpcomingEvents() {
                   <a
                     key={c.city}
                     href={`#/tickets?id=selection-${c.city.toLowerCase()}`}
-                    className="group flex flex-col items-center text-center gap-1 py-2 px-1 border border-white/8 hover:border-[#C5A15A]/50 bg-[#111009]/50 hover:bg-[#1a1714]/70 transition-all duration-200 cursor-pointer"
+                    className="bel-cell group flex flex-col items-center text-center gap-1 py-2.5 px-1 cursor-pointer min-w-0"
                   >
-                    <div className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center">
+                    <div className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center shrink-0">
                       <img
                         src={c.logo}
                         alt={c.team}
-                        className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200 filter drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]"
+                        className="w-full h-full object-contain group-hover:-translate-y-0.5 transition-transform duration-200"
                       />
                     </div>
-                    <span className="font-heading text-[8px] sm:text-[9px] font-bold tracking-wider text-[#F2E9D7] group-hover:text-[#C5A15A] transition-colors leading-tight uppercase mt-0.5">
+                    <span className="font-heading text-[8px] sm:text-[9px] font-bold tracking-wider text-[#F2E9D7] group-hover:text-[#E2C37E] transition-colors leading-tight uppercase mt-0.5">
                       {c.city}
                     </span>
-                    <span className="font-heading text-[7px] tracking-wider text-[#8C6B37]">
+                    <span className="font-heading text-[7px] tracking-wider text-[#C5A15A]/80">
                       {c.date}
                     </span>
                   </a>
@@ -545,8 +482,8 @@ export default function UpcomingEvents() {
 
             {/* Hook + Stat Strip */}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-stretch pt-1">
-              <div className="sm:col-span-6 p-3 bg-[#191816]/70 border-l-2 border-[#C5A15A] flex flex-col justify-center">
-                <span className="font-heading text-[10px] text-[#C5A15A] font-bold tracking-widest uppercase block">
+              <div className="sm:col-span-6 bel-ledger-crimson p-3 flex flex-col justify-center">
+                <span className="font-heading text-[10px] text-[#E2C37E] font-bold tracking-widest uppercase block">
                   ONE RING. SIX CITIES. A STRONGER TOMORROW.
                 </span>
                 <span className="font-body text-[10px] text-[#A7A095] block mt-0.5">
@@ -555,12 +492,12 @@ export default function UpcomingEvents() {
               </div>
               <div className="sm:col-span-6 grid grid-cols-3 gap-2">
                 {[
-                  { val: '5', label: 'EVENTS' },
+                  { val: '3', label: 'EVENTS' },
                   { val: '6', label: 'CITIES' },
-                  { val: 'JUN 12', label: 'FINALE' },
+                  { val: 'AUG 15', label: 'FINALE' },
                 ].map((s) => (
-                  <div key={s.label} className="text-center border border-white/8 bg-[#141210]/60 p-2 flex flex-col justify-center">
-                    <div className="font-display text-sm sm:text-base font-bold text-[#C5A15A] leading-none">{s.val}</div>
+                  <div key={s.label} className="bel-cell bel-cell-hover text-center p-2 flex flex-col justify-center">
+                    <div className="font-display text-sm sm:text-base font-bold text-[#C5A15A] leading-none tabular-nums">{s.val}</div>
                     <div className="mt-1 font-heading text-[7.5px] tracking-[.14em] text-[#A7A095] uppercase">{s.label}</div>
                   </div>
                 ))}
@@ -578,38 +515,23 @@ export default function UpcomingEvents() {
           >
 
             {/* Calendar Header & Season Quick Jump */}
-            <div className="w-full max-w-[460px] flex flex-wrap items-center justify-between gap-2">
+            <div className="w-full max-w-[416px] flex flex-wrap items-center justify-between gap-2">
               <ScrollTypeText
                 as="span"
                 className="font-heading text-[10px] sm:text-xs font-semibold tracking-[.26em] text-[#C5A15A] uppercase"
                 start={0.30}
                 end={0.60}
               >
-                SEASON 1 &amp; 2 CALENDAR
+                SEASON 1 CALENDAR
               </ScrollTypeText>
 
               <div className="cal-sync-el flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => jumpToMonth(2026, 11)}
-                  className={`px-2.5 py-1 font-heading text-[9px] font-semibold tracking-[0.16em] uppercase border transition-all cursor-pointer ${
-                    view.y === 2026 || (view.y === 2027 && view.m <= 5)
-                      ? 'bg-[#C5A15A] text-[#0B0B0A] border-[#C5A15A]'
-                      : 'bg-[#141210]/80 text-[#F2E9D7] border-white/15 hover:border-[#C5A15A]/60'
-                  }`}
+                  onClick={() => jumpToMonth(2027, 1)}
+                  className="px-2.5 py-1 font-heading text-[9px] font-semibold tracking-[0.16em] uppercase border transition-all cursor-pointer bg-[#C5A15A] text-[#0B0B0A] border-[#C5A15A]"
                 >
-                  SEASON 1 · DEC &apos;26
-                </button>
-                <button
-                  type="button"
-                  onClick={() => jumpToMonth(2027, 6)}
-                  className={`px-2.5 py-1 font-heading text-[9px] font-semibold tracking-[0.16em] uppercase border transition-all cursor-pointer ${
-                    (view.y === 2027 && view.m >= 6) || view.y === 2028
-                      ? 'bg-[#C5A15A] text-[#0B0B0A] border-[#C5A15A]'
-                      : 'bg-[#141210]/80 text-[#F2E9D7] border-white/15 hover:border-[#C5A15A]/60'
-                  }`}
-                >
-                  SEASON 2 · JUL &apos;27
+                  SEASON 1 · FEB &apos;27
                 </button>
               </div>
             </div>
@@ -636,10 +558,20 @@ export default function UpcomingEvents() {
                             id="flipInner"
                             style={{ transform: `rotateX(${rotation}deg)` }}
                           >
-                            <div className="face front" id="faceA">
+                            <div
+                              className="face front"
+                              id="faceA"
+                              aria-hidden={!isFaceAVisible}
+                              style={{ pointerEvents: isFaceAVisible ? 'auto' : 'none' }}
+                            >
                               {renderFaceContent(faceA.y, faceA.m)}
                             </div>
-                            <div className="face back" id="faceB">
+                            <div
+                              className="face back"
+                              id="faceB"
+                              aria-hidden={isFaceAVisible}
+                              style={{ pointerEvents: isFaceAVisible ? 'none' : 'auto' }}
+                            >
                               {renderFaceContent(faceB.y, faceB.m)}
                             </div>
                           </div>
@@ -665,35 +597,45 @@ export default function UpcomingEvents() {
                 <div
                   className={`events-panel${panelOpen ? ' open' : ''}`}
                   id="panel"
+                  aria-live="polite"
                   onMouseEnter={cancelClose}
                   onMouseLeave={scheduleClose}
                 >
-                  <div className="ep-head">
-                    <div className="ep-date" id="epDate">
-                      {selectedDateLabel}
+                  {panelOpen ? (
+                    <>
+                      <div className="ep-head">
+                        <div className="ep-date" id="epDate">
+                          {selectedDateLabel}
+                        </div>
+                        <button
+                          type="button"
+                          className="ep-close"
+                          id="epClose"
+                          aria-label="Close"
+                          onClick={() => setPanelOpen(false)}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                      <div className="ep-sub">EVENTS</div>
+                      <ul className="ep-list" id="epList">
+                        {currentList.length === 0 ? (
+                          <div className="ep-empty">No events scheduled.</div>
+                        ) : (
+                          currentList.map((text, idx) => (
+                            <li key={idx}>
+                              <span className="ep-text">{text}</span>
+                            </li>
+                          ))
+                        )}
+                      </ul>
+                    </>
+                  ) : (
+                    <div className="ep-idle">
+                      <span className="ep-idle-label">Event Details</span>
+                      <span className="ep-idle-hint">Hover or tap any date above to view event details.</span>
                     </div>
-                    <button
-                      type="button"
-                      className="ep-close"
-                      id="epClose"
-                      aria-label="Close"
-                      onClick={() => setPanelOpen(false)}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                  <div className="ep-sub">EVENTS</div>
-                  <ul className="ep-list" id="epList">
-                    {currentList.length === 0 ? (
-                      <div className="ep-empty">No events yet.</div>
-                    ) : (
-                      currentList.map((text, idx) => (
-                        <li key={idx}>
-                          <span className="ep-text">{text}</span>
-                        </li>
-                      ))
-                    )}
-                  </ul>
+                  )}
                 </div>
               </div>
             </div>
@@ -704,63 +646,6 @@ export default function UpcomingEvents() {
           </div>
         </div>
       </div>
-
-      {/* Custom BEL-Themed Season 2 Coming Soon Alert */}
-      {comingSoonEvent && (
-        <div
-          className="fixed inset-0 z-[200] flex items-center justify-center bg-[#0B0B0A]/80 backdrop-blur-sm p-4"
-          onClick={() => setComingSoonEvent(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="s2-alert-title"
-        >
-          <div
-            className="relative w-full max-w-md bg-[#141210] border border-[#C5A15A]/60 border-t-2 border-t-[#8B1111] p-6 sm:p-7 shadow-[0_24px_60px_rgba(0,0,0,0.9)] text-[#F2E9D7]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setComingSoonEvent(null)}
-              aria-label="Close alert"
-              className="absolute top-4 right-4 text-[#A7A095] hover:text-[#C5A15A] transition-colors text-base leading-none cursor-pointer"
-            >
-              ✕
-            </button>
-
-            <div className="flex items-center gap-2 mb-3">
-              <img src={belLogo} alt="BEL" className="w-4 h-4 object-contain" />
-              <span className="font-heading text-[10px] font-semibold tracking-[0.26em] text-[#C5A15A] uppercase">
-                SEASON 2 · BOXING ENTERTAINMENT LEAGUE
-              </span>
-            </div>
-
-            <div className="inline-block px-2.5 py-1 mb-3 border border-[#C5A15A]/40 bg-[#1f1b12]/90 font-heading text-[10px] font-bold tracking-[0.18em] text-[#E8C887] uppercase">
-              {comingSoonEvent.date} · {comingSoonEvent.label}
-            </div>
-
-            <h3
-              id="s2-alert-title"
-              className="font-display text-2xl sm:text-3xl uppercase tracking-wide text-[#F2E9D7] leading-none"
-            >
-              TICKETS COMING SOON
-            </h3>
-
-            <p className="mt-2.5 font-body text-xs sm:text-sm text-[#A7A095] leading-relaxed">
-              Season 2 passes are not yet open for booking. Official release dates and early-bird pricing will be announced soon.
-            </p>
-
-            <div className="mt-5 flex items-center justify-end gap-3 border-t border-white/10 pt-4">
-              <button
-                type="button"
-                onClick={() => setComingSoonEvent(null)}
-                className="inline-flex items-center gap-2 border border-[#C5A15A] bg-[#C5A15A] px-5 py-2 font-heading text-[11px] font-semibold tracking-[0.2em] text-[#0B0B0A] uppercase transition-all duration-200 hover:brightness-110 cursor-pointer"
-              >
-                GOT IT
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </ScrollTypeSection>
   )
 }

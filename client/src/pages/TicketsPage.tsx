@@ -14,8 +14,6 @@ import {
   type TicketType,
 } from '../lib/api'
 import grandLaunchFightBg from '../assets/images/grand-launch-fight.webp'
-import partyBg from '../assets/images/new-year-party.webp'
-import trainingBg from '../assets/images/training-sparring.webp'
 import ticketsBg from '../assets/images/tickets-arena-bg.webp'
 import finaleFightBg from '../assets/images/finale-fight.webp'
 import belLogo from '../assets/images/bel-logo.webp'
@@ -36,7 +34,7 @@ import salemBg from '../assets/images/Salem.webp'
 import kanyakumariBg from '../assets/images/Kanyakumari.webp'
 import coimbatoreBg from '../assets/images/Coimbatore.webp'
 
-export type Season = 1 | 2
+export type Season = 1
 
 export interface TicketData {
   id: string
@@ -116,8 +114,6 @@ interface EventVisualMeta {
 
 const SLUG_IMAGE_MAP: Record<string, string> = {
   launch: grandLaunchFightBg,
-  'new-year': partyBg,
-  camp: trainingBg,
   selection: ticketsBg,
   finale: finaleFightBg,
   'selection-chennai': chennaiBg,
@@ -126,17 +122,6 @@ const SLUG_IMAGE_MAP: Record<string, string> = {
   'selection-trichy': trichyBg,
   'selection-salem': salemBg,
   'selection-kanyakumari': kanyakumariBg,
-  's2-launch': grandLaunchFightBg,
-  's2-camp': trainingBg,
-  's2-selection': ticketsBg,
-  's2-finale': finaleFightBg,
-  's2-success-party': partyBg,
-  's2-selection-chennai': chennaiBg,
-  's2-selection-coimbatore': coimbatoreBg,
-  's2-selection-madurai': maduraiBg,
-  's2-selection-trichy': trichyBg,
-  's2-selection-salem': salemBg,
-  's2-selection-kanyakumari': kanyakumariBg,
 }
 
 const DEFAULT_VISUAL_META: EventVisualMeta = {
@@ -186,36 +171,8 @@ const SLUG_VISUAL_META: Record<string, EventVisualMeta> = {
     color: '#3A0D14',
     inkColor: '#F2E9D7',
   },
-  'new-year': {
-    displayName: '2. BEL New Year Party',
-    priceSuffix: 'per person',
-    badgeLabel: 'EARLY BIRD OFFER',
-    description: 'Celebrate the New Year with us! Enjoy unlimited food and drinks with your ticket.',
-    eyebrow: 'NEW YEAR GALA PASS',
-    ticketTitle: 'NEW YEAR PARTY',
-    subtitle: 'Celebrate New Year with pro bouts, live DJ music, dance, & unlimited food and drinks',
-    perfLabel: 'EVENT HIGHLIGHTS',
-    performers: ['LIVE PRO BOUTS', 'DJ & LIVE MUSIC', 'DANCE SHOW & CELEBRATION'],
-    footer: 'ALL-INCLUSIVE PASS · UNLIMITED FOOD & DRINKS INCLUDED WITH TICKET',
-    color: '#0B1F3A',
-    inkColor: '#F2E9D7',
-  },
-  camp: {
-    displayName: '3. Training Camp',
-    badgeLabel: 'EARLY BIRD OFFER',
-    description: 'Secure your Training Camp ticket at a special early bird price.',
-    eyebrow: 'OFFICIAL CLINIC PASS',
-    ticketTitle: 'TRAINING CAMP',
-    subtitle: 'Witness pro fighter training camps, pad work drills & strength demonstrations',
-    dateOverride: '13–27 FEB 2027',
-    perfLabel: 'TRAINING SESSIONS',
-    performers: ['PRO HEAD COACHES', 'FIGHTER WALK-IN DEMOS', 'PAD WORK & CLINICS'],
-    footer: 'FULL-DAY ACCESS TO ALL ARENA DRILLS & TRAINING SHOWCASES',
-    color: '#DC2626',
-    inkColor: '#0B0B0A',
-  },
   selection: {
-    displayName: '4. Selection Tour',
+    displayName: '2. Selection Tour',
     badgeLabel: '6 SUBTICKETS',
     description: 'City franchise selection trials across Chennai, Madurai, Trichy, Salem, Kanyakumari & Coimbatore.',
     badge: '6 CITIES',
@@ -223,7 +180,7 @@ const SLUG_VISUAL_META: Record<string, EventVisualMeta> = {
     ticketTitle: 'SELECTION TOUR',
     subtitle: 'Witness emerging pugilists fight for 6 city franchise contracts',
     dateLabel: 'DATES',
-    dateOverride: '06 MAR - 15 MAY 2027',
+    dateOverride: '06 MAR - 24 JUL 2027',
     perfLabel: 'FRANCHISES & SCOUTS',
     performers: ['6 CITY FRANCHISE SCOUTS', 'LIVE ELIMINATION BOUTS', 'DJ & LIVE MUSIC'],
     footer: 'SELECT ANY 1 CITY SUBTICKET (CHENNAI, MADURAI, TRICHY, SALEM, KANYAKUMARI, COIMBATORE)',
@@ -231,7 +188,7 @@ const SLUG_VISUAL_META: Record<string, EventVisualMeta> = {
     inkColor: '#1F2A30',
   },
   finale: {
-    displayName: '5. Grand Finale',
+    displayName: '3. Grand Finale',
     badgeLabel: 'SPECIAL PRICE',
     description: 'Be part of the Grand Finale and enjoy the event at a special ticket price.',
     eyebrow: 'CHAMPIONSHIP PASS',
@@ -244,97 +201,25 @@ const SLUG_VISUAL_META: Record<string, EventVisualMeta> = {
     inkColor: '#C5A15A',
   },
   'selection-chennai': makeCityMeta(1, 'Chennai', 'Chennai Captains', chennaiLogo, 'CHENNAI'),
-  'selection-coimbatore': makeCityMeta(1, 'Coimbatore', 'Kovai Kings', kovaiLogo, 'KOVAI'),
+  'selection-coimbatore': {
+    ...makeCityMeta(1, 'Coimbatore', 'Kovai Kings', kovaiLogo, 'KOVAI'),
+    eyebrow: 'CITY FRANCHISE SELECTION TRIALS · COIMBATORE (CHENNAI)',
+    footer: 'OFFICIAL SELECTION PASS · COIMBATORE TRIALS HELD IN CHENNAI',
+  },
   'selection-madurai': makeCityMeta(1, 'Madurai', 'Madurai Mavericks', maduraiLogo, 'MADURAI'),
   'selection-trichy': makeCityMeta(1, 'Trichy', 'Trichy Titans', trichyLogo, 'TRICHY'),
   'selection-salem': makeCityMeta(1, 'Salem', 'Salem Soldiers', salemLogo, 'SALEM'),
   'selection-kanyakumari': makeCityMeta(1, 'Kanyakumari', 'Kumari Knights', kumariLogo, 'KUMARI'),
-  's2-launch': {
-    displayName: '1. S2 Grand Launch',
-    badgeLabel: 'SEASON 2 PASS',
-    description: 'Official opening night of BEL Season 2 with championship exhibition bouts.',
-    eyebrow: 'SEASON 2 LAUNCH PASS',
-    ticketTitle: 'S2 GRAND LAUNCH',
-    subtitle: '',
-    perfLabel: 'EVENT HIGHLIGHTS',
-    performers: ['SEASON 2 PRO BOUTS', 'LIVE OPENING SHOW', 'DJ & LIVE MUSIC'],
-    footer: 'OFFICIAL BEL SEASON 2 GRAND LAUNCH PASS · YMCA CHENNAI',
-    color: '#3A0D14',
-    inkColor: '#F2E9D7',
-  },
-  's2-camp': {
-    displayName: '2. S2 Training Camp',
-    badgeLabel: 'CLINIC PASS',
-    description: 'Season 2 pro fighter training clinics, sparring showcases & conditioning drills.',
-    eyebrow: 'SEASON 2 CLINIC PASS',
-    ticketTitle: 'S2 TRAINING CAMP',
-    subtitle: '',
-    dateOverride: '07–21 AUG 2027',
-    perfLabel: 'TRAINING SESSIONS',
-    performers: ['PRO HEAD COACHES', 'SPARRING SHOWCASES', 'PAD WORK & CLINICS'],
-    footer: 'FULL-DAY ACCESS TO SEASON 2 ARENA DRILLS & TRAINING SHOWCASES',
-    color: '#DC2626',
-    inkColor: '#0B0B0A',
-  },
-  's2-selection': {
-    displayName: '3. S2 Selection Tour',
-    badgeLabel: '6 SUBTICKETS',
-    description: 'Season 2 city franchise selection trials across 6 Tamil Nadu cities.',
-    badge: '6 CITIES',
-    eyebrow: 'SEASON 2 FRANCHISE SELECTION TRIALS',
-    ticketTitle: 'S2 SELECTION TOUR',
-    subtitle: '',
-    dateLabel: 'DATES',
-    dateOverride: '28 AUG - 27 NOV 2027',
-    perfLabel: 'FRANCHISES & SCOUTS',
-    performers: ['6 CITY FRANCHISE SCOUTS', 'LIVE ELIMINATION BOUTS', 'DJ & LIVE MUSIC'],
-    footer: 'SELECT ANY 1 SEASON 2 CITY SUBTICKET',
-    color: '#C8B78B',
-    inkColor: '#1F2A30',
-  },
-  's2-finale': {
-    displayName: '4. S2 Grand Finale',
-    badgeLabel: 'CHAMPIONSHIP PASS',
-    description: 'Season 2 championship title night at Jawaharlal Nehru Indoor Stadium.',
-    eyebrow: 'SEASON 2 CHAMPIONSHIP PASS',
-    ticketTitle: 'S2 GRAND FINALE',
-    subtitle: '',
-    perfLabel: 'CHAMPIONSHIP SHOW',
-    performers: ['CHAMPIONSHIP FINALS', 'LIVE MUSIC & DJ', 'DANCE SHOW & TROPHY CEREMONY'],
-    footer: 'JAWAHARLAL NEHRU INDOOR STADIUM · SEASON 2 CHAMPIONSHIP PASS',
-    color: '#000000',
-    inkColor: '#C5A15A',
-  },
-  's2-success-party': {
-    displayName: '5. BEL Success Party',
-    priceSuffix: 'per person',
-    badgeLabel: 'ALL-INCLUSIVE',
-    description: 'Celebrate Season 2 champions with unlimited food, drinks, and live entertainment.',
-    eyebrow: 'SEASON 2 GALA PASS',
-    ticketTitle: 'SUCCESS PARTY',
-    subtitle: '',
-    perfLabel: 'GALA HIGHLIGHTS',
-    performers: ['CHAMPION CELEBRATION', 'DJ & LIVE MUSIC', 'UNLIMITED FOOD & DRINKS'],
-    footer: 'ALL-INCLUSIVE PASS · UNLIMITED FOOD & DRINKS INCLUDED WITH TICKET',
-    color: '#0B1F3A',
-    inkColor: '#F2E9D7',
-  },
-  's2-selection-chennai': makeCityMeta(2, 'Chennai', 'Chennai Captains', chennaiLogo, 'CHENNAI'),
-  's2-selection-coimbatore': makeCityMeta(2, 'Coimbatore', 'Kovai Kings', kovaiLogo, 'KOVAI'),
-  's2-selection-madurai': makeCityMeta(2, 'Madurai', 'Madurai Mavericks', maduraiLogo, 'MADURAI'),
-  's2-selection-trichy': makeCityMeta(2, 'Trichy', 'Trichy Titans', trichyLogo, 'TRICHY'),
-  's2-selection-salem': makeCityMeta(2, 'Salem', 'Salem Soldiers', salemLogo, 'SALEM'),
-  's2-selection-kanyakumari': makeCityMeta(2, 'Kanyakumari', 'Kumari Knights', kumariLogo, 'KUMARI'),
 }
 
-const SELECTION_CITY_SLUG_RE = /^(?:s2-)?selection-.+/
+const SELECTION_CITY_SLUG_RE = /^selection-.+/
 
 function isSelectionCitySlug(slug: string): boolean {
   return SELECTION_CITY_SLUG_RE.test(slug)
 }
 
-function getSeasonFromEvent(event: EventDto): Season {
-  return event.season === 2 ? 2 : 1
+function getSeasonFromEvent(): Season {
+  return 1
 }
 
 function formatPaiseToInr(paise: number): string {
@@ -378,7 +263,7 @@ function stockColor(remaining: number, capacity: number): string {
 }
 
 function toEventTicketView(event: EventDto): EventTicketView {
-  const season = getSeasonFromEvent(event)
+  const season = getSeasonFromEvent()
   const meta = SLUG_VISUAL_META[event.slug] ?? DEFAULT_VISUAL_META
   const sortedTiers = [...event.ticketTypes].sort((a, b) => a.pricePaise - b.pricePaise)
   const displayTier = sortedTiers.find((t) => t.remaining > 0) ?? sortedTiers[0]
@@ -388,7 +273,7 @@ function toEventTicketView(event: EventDto): EventTicketView {
   const totalRemaining = event.ticketTypes.reduce((sum, t) => sum + Math.max(0, t.remaining), 0)
   const isSoldOut = event.status === 'sold_out' || event.ticketTypes.length === 0 || totalRemaining === 0
   const isSubticket = isSelectionCitySlug(event.slug)
-  const parentEventId = isSubticket ? (season === 1 ? 'selection' : 's2-selection') : undefined
+  const parentEventId = isSubticket ? 'selection' : undefined
 
   return {
     id: event.slug,
@@ -436,7 +321,7 @@ function toEventTicketView(event: EventDto): EventTicketView {
 }
 
 function buildSelectionSummaryCard(season: Season, cities: EventTicketView[]): EventTicketView {
-  const summarySlug = season === 1 ? 'selection' : 's2-selection'
+  const summarySlug = 'selection'
   const meta = SLUG_VISUAL_META[summarySlug] ?? DEFAULT_VISUAL_META
   const priced = cities.filter((c) => c.ticketTypes.length > 0)
   const cheapest = [...priced].sort((a, b) => a.minPricePaise - b.minPricePaise)[0] ?? cities[0]
@@ -486,10 +371,12 @@ function buildSelectionSummaryCard(season: Season, cities: EventTicketView[]): E
   }
 }
 
+const REMOVED_EVENT_SLUGS = new Set(['new-year', 'camp'])
+
 function groupEventsBySeason(events: EventDto[]): Record<Season, SeasonGroup> {
   const buildForSeason = (season: Season): SeasonGroup => {
     const sorted = events
-      .filter((e) => getSeasonFromEvent(e) === season)
+      .filter((e) => e.season !== 2 && !REMOVED_EVENT_SLUGS.has(e.slug) && getSeasonFromEvent() === season)
       .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))
 
     const selectionCities = sorted
@@ -520,19 +407,13 @@ function groupEventsBySeason(events: EventDto[]): Record<Season, SeasonGroup> {
     return { season, mainCards, selectionCities }
   }
 
-  return { 1: buildForSeason(1), 2: buildForSeason(2) }
+  return { 1: buildForSeason(1) }
 }
 
 const EVENT_ALIASES: Record<string, string> = {
   inauguration: 'launch',
   'grand-launch': 'launch',
   launch: 'launch',
-  'new-year': 'new-year',
-  'new-year-party': 'new-year',
-  'new-year-bash': 'new-year',
-  camp: 'camp',
-  'training-camp': 'camp',
-  academy: 'camp',
   selection: 'selection-chennai',
   'selection-trials': 'selection-chennai',
   'selection-tour': 'selection-chennai',
@@ -548,10 +429,6 @@ const EVENT_ALIASES: Record<string, string> = {
   kanyakumari: 'selection-kanyakumari',
   kumari: 'selection-kanyakumari',
   nagercoil: 'selection-kanyakumari',
-  // Season 2 aliases
-  's2-selection': 's2-selection-chennai',
-  's2-party': 's2-success-party',
-  'success-party': 's2-success-party',
 }
 
 function parseRequestedSlug(): string | null {
@@ -590,17 +467,15 @@ function resolveTargetSelection(
   groups: Record<Season, SeasonGroup>,
 ): { season: Season; slug: string } {
   if (requestedSlug) {
-    for (const season of [1, 2] as const) {
-      const group = groups[season]
-      const cityMatch = group.selectionCities.find((c) => c.slug.toLowerCase() === requestedSlug)
-      if (cityMatch) return { season, slug: cityMatch.slug }
-      const mainMatch = group.mainCards.find((m) => m.slug.toLowerCase() === requestedSlug)
-      if (mainMatch) {
-        if (mainMatch.isSelectionGroup && group.selectionCities[0]) {
-          return { season, slug: group.selectionCities[0].slug }
-        }
-        return { season, slug: mainMatch.slug }
+    const group = groups[1]
+    const cityMatch = group.selectionCities.find((c) => c.slug.toLowerCase() === requestedSlug)
+    if (cityMatch) return { season: 1, slug: cityMatch.slug }
+    const mainMatch = group.mainCards.find((m) => m.slug.toLowerCase() === requestedSlug)
+    if (mainMatch) {
+      if (mainMatch.isSelectionGroup && group.selectionCities[0]) {
+        return { season: 1, slug: group.selectionCities[0].slug }
       }
+      return { season: 1, slug: mainMatch.slug }
     }
   }
   return { season: 1, slug: getDefaultSlugForGroup(groups[1]) }
@@ -1095,7 +970,7 @@ export default function TicketsPage({
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState<number>(0)
-  const [activeSeason, setActiveSeason] = useState<Season>(1)
+  const activeSeason: Season = 1
   const [selectedSlug, setSelectedSlug] = useState<string>('launch')
   const [scale, setScale] = useState<number>(1)
   const [viewAllSubtickets, setViewAllSubtickets] = useState<boolean>(false)
@@ -1494,7 +1369,6 @@ export default function TicketsPage({
         setEvents(data)
         const groups = groupEventsBySeason(data)
         const target = resolveTargetSelection(parseRequestedSlug(), groups)
-        setActiveSeason(target.season)
         setSelectedSlug(target.slug)
       })
       .catch((err) => {
@@ -1522,7 +1396,6 @@ export default function TicketsPage({
       const requested = parseRequestedSlug()
       if (!requested) return
       const target = resolveTargetSelection(requested, seasonGroups)
-      setActiveSeason(target.season)
       setSelectedSlug(target.slug)
       setViewAllSubtickets(false)
       resetCheckout(true)
@@ -1568,26 +1441,11 @@ export default function TicketsPage({
     }
   }
 
-  const handleSelectSeason = (season: Season) => {
-    if (season === activeSeason) return
-    setActiveSeason(season)
-    setViewAllSubtickets(false)
-    setReturnState(null)
-    resetCheckout(true)
-    const nextSlug = getDefaultSlugForGroup(seasonGroups[season])
-    setSelectedSlug(nextSlug)
-    try {
-      window.history.replaceState(null, '', `#/tickets?id=${nextSlug}`)
-    } catch {
-      // ignore
-    }
-  }
-
   const isSelectionTourActive = selectedTicket
     ? Boolean(selectedTicket.isSelectionGroup) || isSelectionCitySlug(selectedTicket.slug)
     : false
 
-  const selectionSummarySlug = activeSeason === 1 ? 'selection' : 's2-selection'
+  const selectionSummarySlug = 'selection'
   const firstCitySlug =
     selectionCities.find((c) => !c.isSoldOut)?.slug ?? selectionCities[0]?.slug ?? selectionSummarySlug
 
@@ -1680,32 +1538,6 @@ export default function TicketsPage({
           </div>
 
           <div className="self-start lg:self-end flex flex-wrap items-center gap-3">
-            {/* Season 1 / Season 2 Toggle */}
-            <div
-              role="group"
-              aria-label="Select Season"
-              className="inline-flex border border-[#C5A15A]/60 bg-[#191816] p-1"
-            >
-              {([1, 2] as const).map((season) => {
-                const isActive = activeSeason === season
-                return (
-                  <button
-                    key={season}
-                    type="button"
-                    onClick={() => handleSelectSeason(season)}
-                    aria-pressed={isActive}
-                    className={`px-4 py-1.5 font-heading text-xs font-bold tracking-[0.2em] uppercase transition-all cursor-pointer ${
-                      isActive
-                        ? 'bg-[#C5A15A] text-[#0B0B0A]'
-                        : 'text-[#F2E9D7] hover:text-[#C5A15A]'
-                    }`}
-                  >
-                    SEASON {season}
-                  </button>
-                )
-              })}
-            </div>
-
             {!loading && !error && (
               <span className="inline-flex items-center gap-2 border border-[#C5A15A]/60 bg-[#C5A15A]/10 px-4 py-2 font-heading text-xs tracking-[0.2em] text-[#C5A15A] uppercase font-semibold">
                 <span className="w-2 h-2 rounded-full bg-[#C5A15A] animate-ping" />
@@ -1784,8 +1616,8 @@ export default function TicketsPage({
         {/* ─── Loading State ─── */}
         {loading && (
           <div className="mt-8 space-y-6" aria-busy="true" aria-live="polite">
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-              {Array.from({ length: 5 }).map((_, idx) => (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+              {Array.from({ length: 3 }).map((_, idx) => (
                 <div
                   key={idx}
                   className="min-h-[148px] border border-white/10 bg-[#121110] p-4 animate-pulse flex flex-col justify-between"
@@ -1822,9 +1654,9 @@ export default function TicketsPage({
             <button
               type="button"
               onClick={handleRetry}
-              className="self-start sm:self-auto border border-[#C5A15A] bg-[#C5A15A] text-[#0B0B0A] px-6 py-2.5 font-heading text-xs font-bold tracking-[0.2em] uppercase hover:brightness-110 transition-all cursor-pointer"
+              className="bel-btn-gold self-start sm:self-auto px-6 py-2.5 font-heading text-xs font-bold tracking-[0.2em] uppercase cursor-pointer"
             >
-              RETRY →
+              <span>RETRY →</span>
             </button>
           </div>
         )}
@@ -2222,18 +2054,13 @@ export default function TicketsPage({
                 <button
                   disabled={selectedTicket.isSoldOut || selectedTicket.ticketTypes.length === 0}
                   onClick={() => startCheckout(selectedTicket)}
-                  className={`px-7 sm:px-9 py-3 font-heading text-xs sm:text-sm font-bold tracking-[0.2em] uppercase shadow-[0_4px_16px_rgba(0,0,0,0.4)] transition-all ${
+                  className={`${isDarkSelected ? 'bel-btn-black' : 'bel-btn-gold'} px-7 sm:px-9 py-3 font-heading text-xs sm:text-sm font-bold tracking-[0.2em] uppercase ${
                     selectedTicket.isSoldOut || selectedTicket.ticketTypes.length === 0
                       ? 'opacity-50 cursor-not-allowed'
-                      : 'hover:brightness-110 active:scale-95 cursor-pointer'
+                      : 'cursor-pointer'
                   }`}
-                  style={{
-                    background: ticketColor,
-                    color: ticketInk,
-                    border: isDarkSelected ? '1px solid rgba(255,255,255,0.35)' : undefined,
-                  }}
                 >
-                  {selectedTicket.isSoldOut ? 'SOLD OUT' : 'BOOK THIS PASS →'}
+                  <span>{selectedTicket.isSoldOut ? 'SOLD OUT' : 'BOOK THIS PASS →'}</span>
                 </button>
               </div>
             </div>
@@ -2409,9 +2236,11 @@ export default function TicketsPage({
                       <button
                         type="submit"
                         disabled={checkoutPhase === 'creating'}
-                        className="shrink-0 bg-[#C5A15A] text-[#0B0B0A] px-7 py-3 font-heading text-xs font-bold tracking-[0.2em] uppercase hover:brightness-110 active:scale-95 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                        className="bel-btn-gold shrink-0 px-7 py-3 font-heading text-xs font-bold tracking-[0.2em] uppercase cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                       >
-                        {checkoutPhase === 'creating' ? 'Securing your pass…' : 'Continue to Payment →'}
+                        <span>
+                          {checkoutPhase === 'creating' ? 'Securing your pass…' : 'Continue to Payment →'}
+                        </span>
                       </button>
                     </div>
                   </form>

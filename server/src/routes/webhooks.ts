@@ -17,6 +17,7 @@ interface PaymentInfo {
 }
 
 type ConfirmResult =
+  | { outcome: 'duplicate' }
   | { outcome: 'confirmed'; orderId: string }
   | { outcome: 'already_confirmed' }
   | { outcome: 'already_refunding' }
@@ -43,10 +44,20 @@ export interface WebhookRouteDeps {
  *    the FOR UPDATE lock so the caller refunds outside the transaction.
  */
 async function confirmOrder(
+  eventId: string,
+  eventType: string,
   payment: PaymentInfo,
   runInTransaction: <T>(fn: (client: TxClient) => Promise<T>) => Promise<T>,
 ): Promise<ConfirmResult> {
   return runInTransaction(async (client) => {
+    // A crash must roll back both the receipt and the ticket/refund decision.
+    const receipt = await client.query(
+      `insert into payment_events (id, type) values ($1, $2)
+       on conflict (id) do nothing returning id`,
+      [eventId, eventType],
+    )
+    if (receipt.rowCount === 0) return { outcome: 'duplicate' }
+
     const orderResult = await client.query<{
       id: string
       status: string
@@ -126,7 +137,7 @@ async function confirmOrder(
       // retries can never double-refund or issue tickets alongside a refund.
       await client.query(
         `update orders
-            set status = 'refund_pending', razorpay_payment_id = $2
+            set status = 'refund_pending', razorpay_payment_id = $2, refund_attempted_at = now()
           where id = $1`,
         [order.id, payment.paymentId],
       )
@@ -199,27 +210,6 @@ export const webhookRoutes: FastifyPluginAsync<WebhookRouteDeps> = async (app, o
         return reply.code(400).send({ error: 'INVALID_EVENT' })
       }
 
-      // Idempotency gate. Insert-first, so a concurrent duplicate loses the race.
-      const seen = await db.query(
-        `insert into payment_events (id, type) values ($1, $2)
-         on conflict (id) do nothing
-         returning id`,
-        [eventId, payload.event],
-      )
-      if (seen.rowCount === 0) {
-        return reply.code(200).send({ ok: true, duplicate: true })
-      }
-
-      // Any failure BEFORE calling Razorpay to refund releases the event id so
-      // Razorpay's retry gets a genuine second attempt instead of a false "duplicate".
-      const release = async () => {
-        try {
-          await db.query(`delete from payment_events where id = $1`, [eventId])
-        } catch (releaseError) {
-          request.log.error({ err: releaseError, eventId }, 'failed to release payment_events row')
-        }
-      }
-
       if (payload.event !== 'payment.captured' && payload.event !== 'order.paid') {
         return reply.code(200).send({ ok: true, ignored: payload.event })
       }
@@ -232,6 +222,8 @@ export const webhookRoutes: FastifyPluginAsync<WebhookRouteDeps> = async (app, o
       let result: ConfirmResult
       try {
         result = await confirmOrder(
+          eventId,
+          payload.event,
           {
             orderId: payment.order_id,
             paymentId: payment.id,
@@ -242,10 +234,13 @@ export const webhookRoutes: FastifyPluginAsync<WebhookRouteDeps> = async (app, o
           runInTransaction,
         )
       } catch (error) {
-        await release()
         request.log.error({ err: error, eventId, razorpayOrderId: payment.order_id }, 'confirming payment failed')
         // 5xx makes Razorpay retry — exactly what we want.
         return reply.code(500).send({ error: 'CONFIRM_FAILED' })
+      }
+
+      if (result.outcome === 'duplicate') {
+        return reply.code(200).send({ ok: true, duplicate: true })
       }
 
       if (result.outcome === 'payment_mismatch') {

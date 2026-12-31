@@ -13,7 +13,7 @@ export default function Sponsorship() {
   return (
     <ScrollTypeSection
       id="sponsorship"
-      className="panel relative w-full overflow-hidden bg-[#0B0B0A] text-[#F2E9D7] flex flex-col justify-center min-h-screen"
+      className="panel relative w-full overflow-clip bg-[#0B0B0A] text-[#F2E9D7] flex flex-col justify-center min-h-screen"
       style={{ '--bg': '#0B0B0A' } as React.CSSProperties}
     >
       {/* Cinematic Boxing Arena Background */}
@@ -102,7 +102,7 @@ export default function Sponsorship() {
                     <ul className="mt-1 space-y-1 font-body text-[10px] sm:text-[11px] text-[#A7A095]">
                       <li className="flex items-center gap-1.5">
                         <span className="text-[#C5A15A] font-bold">Y1:</span>
-                        <span>6 TN Cities · 600+ Boxers</span>
+                        <span>6 TN Cities · 100 Boxers</span>
                       </li>
                       <li className="flex items-center gap-1.5">
                         <span className="text-[#C5A15A] font-bold">Y2:</span>
@@ -134,71 +134,42 @@ export default function Sponsorship() {
                 ))}
               </div>
 
-              {/* 4 Distinct Solid Metallic / Cream Luxury Sponsor Tier Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3.5">
-                {/* Card 1: TITLE SPONSOR */}
-                <div className="p-4 sm:p-5 bg-[#C5A15A] text-[#0B0B0A] shadow-[0_6px_18px_rgba(197,161,90,0.25)] flex flex-col justify-between hover:brightness-105 transition-all min-h-[90px] sm:min-h-[105px]">
-                  <div>
-                    <h4 className="font-heading text-sm sm:text-base font-bold tracking-[0.16em] uppercase">
-                      TITLE SPONSOR
-                    </h4>
-                    <p className="mt-1 font-heading text-[11px] sm:text-xs tracking-[0.14em] uppercase font-semibold text-[#0B0B0A]/85">
-                      EXCLUSIVE · 2 SLOTS
-                    </p>
-                  </div>
-                  <div className="mt-2 pt-1.5 border-t border-[#0B0B0A]/20 flex items-center justify-between text-[9px] sm:text-[10px] font-heading tracking-wider font-extrabold uppercase">
-                    <span>ENTITLEMENT</span>
-                    <span>2 SLOTS</span>
-                  </div>
-                </div>
+              {/* 4 Distinct Editorial Sponsor Tier Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
+                {[
+                  { rank: '01', cls: 'bel-tier-gold', title: 'TITLE SPONSOR', sub: 'EXCLUSIVE ENTITLEMENT', slots: 2, pct: 20 },
+                  { rank: '02', cls: 'bel-tier-ivory', title: 'POWERED BY', sub: 'CO-SPONSORSHIP', slots: 4, pct: 40 },
+                  { rank: '03', cls: 'bel-tier-brass', title: 'TEAM FRANCHISE', sub: 'CITY FRANCHISES', slots: 6, pct: 60 },
+                  { rank: '04', cls: 'bel-tier-stone', title: 'ASSOCIATE PARTNERS', sub: 'ASSOCIATE SPONSORS', slots: 10, pct: 100 },
+                ].map((tier) => (
+                  <div
+                    key={tier.rank}
+                    className={`bel-tier ${tier.cls} p-4 sm:p-5 flex flex-col justify-between min-h-[104px] sm:min-h-[112px] min-w-0`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h4 className="font-heading text-sm sm:text-base font-bold tracking-[0.15em] uppercase leading-tight">
+                          {tier.title}
+                        </h4>
+                        <p className="mt-1 font-heading text-[10px] sm:text-[10.5px] tracking-[0.16em] uppercase font-semibold text-[#0B0B0A]/75">
+                          {tier.sub}
+                        </p>
+                      </div>
+                      <span className="font-display text-2xl leading-none text-[#0B0B0A]/28 shrink-0 tabular-nums">
+                        {tier.rank}
+                      </span>
+                    </div>
 
-                {/* Card 2: POWERED BY */}
-                <div className="p-4 sm:p-5 bg-[#EAE2D2] text-[#0B0B0A] shadow-[0_6px_18px_rgba(0,0,0,0.35)] flex flex-col justify-between hover:brightness-105 transition-all min-h-[90px] sm:min-h-[105px]">
-                  <div>
-                    <h4 className="font-heading text-sm sm:text-base font-bold tracking-[0.16em] uppercase">
-                      POWERED BY
-                    </h4>
-                    <p className="mt-1 font-heading text-[11px] sm:text-xs tracking-[0.14em] uppercase font-semibold text-[#0B0B0A]/85">
-                      CO-SPONSOR · 4 SLOTS
-                    </p>
+                    <div className="mt-3 pt-2 border-t border-[#0B0B0A]/15 flex items-center justify-between gap-3">
+                      <div className="h-1 flex-1 bg-[#0B0B0A]/15 rounded-full overflow-hidden" aria-hidden="true">
+                        <div className="h-full bg-[#0B0B0A]/70 rounded-full" style={{ width: `${tier.pct}%` }} />
+                      </div>
+                      <span className="text-[9.5px] sm:text-[10px] font-heading tracking-[0.16em] font-extrabold uppercase shrink-0 tabular-nums">
+                        {tier.slots} SLOTS
+                      </span>
+                    </div>
                   </div>
-                  <div className="mt-2 pt-1.5 border-t border-[#0B0B0A]/20 flex items-center justify-between text-[9px] sm:text-[10px] font-heading tracking-wider font-extrabold uppercase">
-                    <span>CO-SPONSORSHIP</span>
-                    <span>4 SLOTS</span>
-                  </div>
-                </div>
-
-                {/* Card 3: TEAM FRANCHISE */}
-                <div className="p-4 sm:p-5 bg-[#D4B77D] text-[#0B0B0A] shadow-[0_6px_18px_rgba(0,0,0,0.35)] flex flex-col justify-between hover:brightness-105 transition-all min-h-[90px] sm:min-h-[105px]">
-                  <div>
-                    <h4 className="font-heading text-sm sm:text-base font-bold tracking-[0.16em] uppercase">
-                      TEAM FRANCHISE
-                    </h4>
-                    <p className="mt-1 font-heading text-[11px] sm:text-xs tracking-[0.14em] uppercase font-semibold text-[#0B0B0A]/85">
-                      CITY FRANCHISES · 6 SLOTS
-                    </p>
-                  </div>
-                  <div className="mt-2 pt-1.5 border-t border-[#0B0B0A]/20 flex items-center justify-between text-[9px] sm:text-[10px] font-heading tracking-wider font-extrabold uppercase">
-                    <span>CITY FRANCHISES</span>
-                    <span>6 SLOTS</span>
-                  </div>
-                </div>
-
-                {/* Card 4: ASSOCIATE PARTNERS */}
-                <div className="p-4 sm:p-5 bg-[#DDD5C7] text-[#0B0B0A] shadow-[0_6px_18px_rgba(0,0,0,0.35)] flex flex-col justify-between hover:brightness-105 transition-all min-h-[90px] sm:min-h-[105px]">
-                  <div>
-                    <h4 className="font-heading text-sm sm:text-base font-bold tracking-[0.16em] uppercase">
-                      ASSOCIATE PARTNERS
-                    </h4>
-                    <p className="mt-1 font-heading text-[11px] sm:text-xs tracking-[0.14em] uppercase font-semibold text-[#0B0B0A]/85">
-                      ASSOCIATE SPONSORS · 10 SLOTS
-                    </p>
-                  </div>
-                  <div className="mt-2 pt-1.5 border-t border-[#0B0B0A]/20 flex items-center justify-between text-[9px] sm:text-[10px] font-heading tracking-wider font-extrabold uppercase">
-                    <span>ASSOCIATE SPONSORS</span>
-                    <span>10 SLOTS</span>
-                  </div>
-                </div>
+                ))}
               </div>
             </div>
           </div>
@@ -221,7 +192,7 @@ export default function Sponsorship() {
               </h3>
 
               <p className="mt-1 font-body text-xs sm:text-sm text-[#A7A095] tracking-wide font-light">
-                10 exclusive categories &amp; passes. Live championship events. Unforgettable atmosphere.
+                3 official events &amp; 6 city trial passes. Live championship bouts. Unforgettable atmosphere.
               </p>
             </div>
 
@@ -229,7 +200,7 @@ export default function Sponsorship() {
             <div className="flex flex-row sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2 sm:gap-1.5 shrink-0 pt-1 sm:pt-0">
               <a
                 href="#/tickets"
-                className="group inline-flex items-center justify-center gap-2.5 bg-[#C5A15A] px-5 sm:px-7 py-2.5 sm:py-3 font-heading text-[11px] sm:text-xs font-semibold tracking-[0.22em] text-[#0B0B0A] uppercase shadow-[0_4px_18px_rgba(0,0,0,0.7)] transition-all duration-300 hover:brightness-110 hover:shadow-[0_6px_24px_rgba(197,161,90,0.4)] active:scale-[0.98]"
+                className="bel-btn-gold group inline-flex items-center justify-center gap-2.5 px-5 sm:px-7 py-2.5 sm:py-3 font-heading text-[11px] sm:text-xs font-semibold tracking-[0.22em] uppercase"
               >
                 <span>BOOK TICKETS</span>
                 <span className="text-xs sm:text-sm transition-transform duration-300 group-hover:translate-x-1">
@@ -238,7 +209,7 @@ export default function Sponsorship() {
               </a>
 
               <p className="font-heading text-[9px] sm:text-[10px] tracking-[0.2em] text-[#A7A095] uppercase">
-                5 OFFICIAL EVENT PASSES
+                3 OFFICIAL EVENT PASSES
               </p>
             </div>
           </div>

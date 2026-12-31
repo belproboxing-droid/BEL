@@ -155,10 +155,16 @@ export default function About() {
     )
     io.observe(target)
 
-    const onScroll = () => {
-      if (!isIntersecting) return
-      checkCoverage()
-    }
+    const coverIo = nextPanel
+      ? new IntersectionObserver(
+          ([entry]) => {
+            isCovered = window.innerWidth >= 1024 && entry.boundingClientRect.top <= 10
+            syncLoop()
+          },
+          { rootMargin: '0px 0px -99% 0px', threshold: 0 }
+        )
+      : null
+    if (coverIo && nextPanel) coverIo.observe(nextPanel)
 
     resize()
     const ro = new ResizeObserver(() => {
@@ -166,12 +172,11 @@ export default function About() {
       checkCoverage()
     })
     ro.observe(cv)
-    window.addEventListener('scroll', onScroll, { passive: true })
 
     return () => {
       isLoopRunning = false
       cancelAnimationFrame(animId)
-      window.removeEventListener('scroll', onScroll)
+      coverIo?.disconnect()
       io.disconnect()
       ro.disconnect()
     }
@@ -213,8 +218,8 @@ export default function About() {
               {
                 '--m': 'clamp(2.2rem, 10vw, 3.6rem)',
                 '--d': 'clamp(2.4rem, 4vw, 4.2rem)',
-                '--gm': '0.75rem',
-                '--gd': '.6vw',
+                '--gm': '0.6rem',
+                '--gd': '.4vw',
               } as React.CSSProperties
             }
           >
@@ -240,8 +245,8 @@ export default function About() {
           className="about-g"
           style={
             {
-              '--gm': '1.1rem',
-              '--gd': '1.5vw',
+              '--gm': '0.85rem',
+              '--gd': '.9vw',
             } as React.CSSProperties
           }
         >
@@ -257,7 +262,7 @@ export default function About() {
 
           <ScrollTypeText
             as="p"
-            className="font-body text-xs sm:text-sm text-[#A7A095] leading-relaxed mt-2.5"
+            className="font-body text-xs sm:text-sm text-[#A7A095] leading-relaxed mt-2"
             start={0.45}
             end={0.75}
           >
@@ -266,7 +271,7 @@ export default function About() {
 
           <div
             className="about-rule about-g"
-            style={{ '--gm': '1rem', '--gd': '1.3vw' } as React.CSSProperties}
+            style={{ '--gm': '0.8rem', '--gd': '.75vw' } as React.CSSProperties}
           />
 
           <ScrollTypeText
@@ -276,21 +281,21 @@ export default function About() {
               {
                 '--m': '.82rem',
                 '--d': '1.3vw',
-                '--gm': '.9rem',
-                '--gd': '1.3vw',
+                '--gm': '.7rem',
+                '--gd': '.7vw',
                 marginBottom: 0,
               } as React.CSSProperties
             }
             start={0.52}
             end={0.82}
           >
-            Season 1 · Tamil Nadu — 600+ Boxers, 6 City Teams, Training Academies &amp; Structured Athlete Placements.
+            Season 1 · Tamil Nadu — 100 Boxers, 6 City Teams, Training Academies &amp; Structured Athlete Placements.
           </ScrollTypeText>
 
-          {/* Horizontal Highlight Box */}
+          {/* Horizontal Highlight Callout */}
           <div
-            className="about-g border border-[#C5A15A]/35 border-l-4 border-l-[#C5A15A] bg-gradient-to-r from-[#191816]/90 via-[#1f1d18]/80 to-[#141210]/90 px-4 py-3 sm:py-3.5 shadow-[0_4px_20px_rgba(0,0,0,0.45)]"
-            style={{ '--gm': '1.2rem', '--gd': '1.5vw' } as React.CSSProperties}
+            className="about-g bel-ledger-crimson px-4 py-2.5 sm:py-3"
+            style={{ '--gm': '0.9rem', '--gd': '.95vw' } as React.CSSProperties}
           >
             <ScrollTypeText
               as="p"
@@ -323,8 +328,8 @@ export default function About() {
             {
               '--m': 'clamp(1.6rem, 7vw, 2.1rem)',
               '--d': '3.1vw',
-              '--gm': '.75rem',
-              '--gd': '1.4vw',
+              '--gm': '.55rem',
+              '--gd': '.85vw',
             } as React.CSSProperties
           }
           start={0.22}
@@ -340,8 +345,8 @@ export default function About() {
             {
               '--m': '.75rem',
               '--d': '1.1vw',
-              '--gm': '.6rem',
-              '--gd': '1.1vw',
+              '--gm': '.45rem',
+              '--gd': '.55vw',
               marginBottom: 0,
             } as React.CSSProperties
           }
@@ -353,12 +358,12 @@ export default function About() {
 
         <div
           className="about-hr about-g"
-          style={{ '--gm': '1rem', '--gd': '1.7vw' } as React.CSSProperties}
+          style={{ '--gm': '0.75rem', '--gd': '.95vw' } as React.CSSProperties}
         />
 
         <div
           className="about-stats about-g"
-          style={{ '--gm': '1rem', '--gd': '1.6vw' } as React.CSSProperties}
+          style={{ '--gm': '0.75rem', '--gd': '.9vw' } as React.CSSProperties}
         >
           <div>
             <ScrollTypeText
@@ -419,7 +424,7 @@ export default function About() {
 
         <div
           className="about-hr about-g"
-          style={{ '--gm': '1rem', '--gd': '1.7vw' } as React.CSSProperties}
+          style={{ '--gm': '0.75rem', '--gd': '.95vw' } as React.CSSProperties}
         />
 
         <div
@@ -428,8 +433,8 @@ export default function About() {
             {
               '--m': '.68rem',
               '--d': '.95vw',
-              '--gm': '1rem',
-              '--gd': '1.6vw',
+              '--gm': '0.75rem',
+              '--gd': '.9vw',
             } as React.CSSProperties
           }
         >
@@ -441,7 +446,7 @@ export default function About() {
 
         <div
           className="about-hon about-g"
-          style={{ '--gm': '.8rem', '--gd': '1.3vw' } as React.CSSProperties}
+          style={{ '--gm': '.6rem', '--gd': '.7vw' } as React.CSSProperties}
         >
           <div>
             <ScrollTypeText

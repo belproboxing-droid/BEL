@@ -64,6 +64,7 @@ create table if not exists orders (
 
 -- Idempotent migration for databases created before `access_token_hash` existed.
 alter table orders add column if not exists access_token_hash text;
+alter table orders add column if not exists refund_attempted_at timestamptz;
 
 create index if not exists orders_status_expiry_idx on orders (status, hold_expires_at);
 create index if not exists orders_email_idx on orders (lower(buyer_email));
@@ -185,6 +186,7 @@ create table if not exists email_deliveries (
 create table if not exists recovery_otps (
   id          uuid primary key default gen_random_uuid(),
   phone       text not null,
+  email       text not null default '',
   code_hash   text not null,
   expires_at  timestamptz not null,
   attempts    integer not null default 0 check (attempts >= 0),
@@ -192,6 +194,7 @@ create table if not exists recovery_otps (
   created_at  timestamptz not null default now()
 );
 
+alter table recovery_otps add column if not exists email text not null default '';
 create index if not exists recovery_otps_phone_idx on recovery_otps (phone, created_at desc);
 create index if not exists orders_phone_idx on orders (buyer_phone);
 

@@ -1,7 +1,8 @@
 const metaEnv = (import.meta as { env?: { VITE_API_URL?: string; DEV?: boolean } }).env
+const PRODUCTION_API = 'https://api.belofficial.in'
 const API_URL =
-  metaEnv?.VITE_API_URL ??
-  (metaEnv?.DEV ? 'http://localhost:3001' : '')
+  metaEnv?.VITE_API_URL?.trim().replace(/\/+$/, '') ??
+  (metaEnv?.DEV ? 'http://localhost:3001' : PRODUCTION_API)
 
 export interface TicketType {
   id: string
@@ -474,21 +475,22 @@ export const api = {
     }),
 
   // Phone-based Ticket Recovery
-  requestTicketRecovery: (phone: string) =>
+  requestTicketRecovery: (phone: string, email: string) =>
     request<{ ok: boolean; message: string }>('/recover/request', {
       method: 'POST',
-      body: JSON.stringify({ phone }),
+      body: JSON.stringify({ phone, email }),
     }),
-  verifyTicketRecovery: (phone: string, otp: string) =>
+  verifyTicketRecovery: (phone: string, email: string, otp: string) =>
     request<{ tickets: RecoveredTicket[] }>('/recover/verify', {
       method: 'POST',
-      body: JSON.stringify({ phone, otp }),
+      body: JSON.stringify({ phone, email, otp }),
     }),
 }
 
 export { ApiError }
 
-export const RAZORPAY_CALLBACK_URL = 'https://api.belofficial.in/api/checkout/return'
+export const RAZORPAY_CALLBACK_URL =
+  `${API_URL || PRODUCTION_API}/api/checkout/return`
 export const CHECKOUT_SESSION_KEY = 'bel.checkout'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

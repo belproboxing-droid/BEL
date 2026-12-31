@@ -1,4 +1,5 @@
 import pg from 'pg'
+import { connectionOptions } from './connection.js'
 import { env } from './env.js'
 
 /**
@@ -7,10 +8,8 @@ import { env } from './env.js'
  * single-row UPDATE. Queueing in the pool is correct behaviour, not a bug.
  */
 export const pool = new pg.Pool({
-  connectionString: env.databaseUrl,
+  ...connectionOptions(env.databaseUrl, env.databaseCaCert),
   max: env.pgPoolMax,
-  // Managed Postgres requires TLS, but with a provider CA we do not ship here.
-  ssl: /localhost|127\.0\.0\.1/.test(env.databaseUrl) ? undefined : { rejectUnauthorized: false },
   // A stuck transaction must never hold a row lock indefinitely.
   statement_timeout: 5_000,
   idle_in_transaction_session_timeout: 10_000,

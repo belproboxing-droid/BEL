@@ -500,7 +500,9 @@ export const adminRoutes: FastifyPluginAsync<AdminRouteDeps> = async (app, opts)
               tt.id as ticket_type_id, tt.name, tt.price_paise,
               tt.capacity, tt.sold, tt.held,
               (tt.capacity - tt.sold - tt.held) as remaining,
-              (tt.sold::bigint * tt.price_paise) as revenue_paise
+              (select coalesce(sum(oi.qty::bigint * oi.unit_price_paise), 0)
+                 from order_items oi join orders o on o.id = oi.order_id
+                where oi.ticket_type_id = tt.id and o.status = 'paid') as revenue_paise
          from events e
          join ticket_types tt on tt.event_id = e.id
         order by e.starts_at, tt.price_paise`,
@@ -1557,8 +1559,14 @@ export const adminRoutes: FastifyPluginAsync<AdminRouteDeps> = async (app, opts)
           }
 
           // Durably record refund intent before calling Razorpay outside the transaction.
-          if (order.status === 'paid') {
-            await client.query(`update orders set status = 'refund_pending' where id = $1`, [order.id])
+          const claim = await client.query(
+            `update orders set status = 'refund_pending', refund_attempted_at = now()
+              where id = $1 and (refund_attempted_at is null
+                or refund_attempted_at < now() - interval '10 minutes')`,
+            [order.id],
+          )
+          if (!claim.rowCount) {
+            throw new RefundRuleError(409, 'REFUND_IN_PROGRESS', 'A refund was recently attempted. Check Razorpay before retrying.')
           }
 
           return {

@@ -15,7 +15,12 @@ import { recoverRoutes } from './routes/recover.js'
 import { startExpiryJob } from './jobs/expiry.js'
 
 const app = Fastify({
-  logger: { level: process.env.LOG_LEVEL ?? 'info' },
+  logger: {
+    level: process.env.LOG_LEVEL ?? 'info',
+    serializers: {
+      req: (req) => ({ method: req.method, route: req.routeOptions?.url }),
+    },
+  },
   // Trust only the configured proxy hop count (default 1) so clients cannot spoof X-Forwarded-For.
   // Fastify 5 disables bare numeric trustProxy, so enforce the hop bound via a trust function.
   trustProxy: env.trustProxyHops === 0 ? false : (_address, hop) => hop < env.trustProxyHops,
@@ -49,6 +54,26 @@ app.setErrorHandler((error, request, reply) => {
 })
 
 app.get('/health', async () => ({ ok: true, uptime: process.uptime() }))
+
+app.get('/ready', async (request, reply) => {
+  reply.header('cache-control', 'no-store')
+  try {
+    await pool.query(`select o.refund_attempted_at, o.access_token_hash, r.email,
+                             s.reset_token_hash, t.original_price_paise, e.season,
+                             (select id from payment_events limit 0),
+                             (select code from tickets limit 0),
+                             (select qty from order_items limit 0),
+                             (select token_hash from staff_sessions limit 0),
+                             (select status from email_deliveries limit 0),
+                             (select at from audit_log limit 0)
+                        from orders o, recovery_otps r, staff s, ticket_types t, events e
+                       limit 0`)
+    return { ok: true }
+  } catch {
+    request.log.error('Database readiness check failed')
+    return reply.code(503).send({ ok: false })
+  }
+})
 
 await app.register(eventRoutes, { prefix: '/api' })
 await app.register(orderRoutes, { prefix: '/api' })

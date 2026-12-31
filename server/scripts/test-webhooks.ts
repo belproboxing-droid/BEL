@@ -60,6 +60,7 @@ interface TicketRecord {
 }
 
 interface DbSnapshot {
+  paymentEvents: Map<string, { id: string; type: string }>
   orders: Map<string, OrderRecord>
   ticketTypes: Map<string, TicketTypeRecord>
   tickets: TicketRecord[]
@@ -75,6 +76,7 @@ class InMemoryDb {
 
   private cloneState(): DbSnapshot {
     return {
+      paymentEvents: new Map(this.paymentEvents),
       orders: new Map([...this.orders.entries()].map(([k, v]) => [k, { ...v }])),
       ticketTypes: new Map([...this.ticketTypes.entries()].map(([k, v]) => [k, { ...v }])),
       tickets: this.tickets.map((t) => ({ ...t })),
@@ -82,6 +84,7 @@ class InMemoryDb {
   }
 
   private restoreState(snap: DbSnapshot): void {
+    this.paymentEvents = snap.paymentEvents
     this.orders = snap.orders
     this.ticketTypes = snap.ticketTypes
     this.tickets = snap.tickets
@@ -122,18 +125,13 @@ class InMemoryDb {
     }
 
     if (sql.startsWith('insert into payment_events')) {
+      assert.ok(savepoints, 'event receipt must share the confirmation transaction')
       const id = params[0] as string
       const type = params[1] as string
       if (!id || !type) throw new Error('null value in column violates not-null constraint')
       if (this.paymentEvents.has(id)) return this.result<T>([], 0)
       this.paymentEvents.set(id, { id, type })
       return this.result<T>([{ id } as unknown as T], 1)
-    }
-
-    if (sql.startsWith('delete from payment_events where id = $1')) {
-      const id = params[0] as string
-      const deleted = this.paymentEvents.delete(id)
-      return this.result<T>([], deleted ? 1 : 0)
     }
 
     if (sql.startsWith('select id, status, buyer_name, amount_paise from orders')) {

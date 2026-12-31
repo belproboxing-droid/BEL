@@ -444,17 +444,22 @@ export default function HangingBell() {
     )
     io.observe(stage)
 
-    const onScroll = () => {
-      if (!isIntersecting) return
-      checkCoverage()
-    }
-    window.addEventListener('scroll', onScroll, { passive: true })
+    const coverIo = nextPanel
+      ? new IntersectionObserver(
+          ([entry]) => {
+            isCovered = window.innerWidth >= 1024 && entry.boundingClientRect.top <= 10
+            syncLoop()
+          },
+          { rootMargin: '0px 0px -99% 0px', threshold: 0 }
+        )
+      : null
+    if (coverIo && nextPanel) coverIo.observe(nextPanel)
 
     return () => {
       running = false
       isLoopRunning = false
       cancelAnimationFrame(animId)
-      window.removeEventListener('scroll', onScroll)
+      coverIo?.disconnect()
       cv.removeEventListener('pointerdown', handlePointer)
       io.disconnect()
       ro.disconnect()

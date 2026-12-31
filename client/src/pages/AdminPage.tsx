@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   ApiError,
   api,
@@ -105,19 +105,66 @@ function statusBadgeClass(status: string): string {
     case 'on_sale':
     case 'sent':
     case 'valid':
-      return 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+      return 'border-[#C5A15A]/40 border-l-2 border-l-[#C5A15A] bg-[#C5A15A]/[0.09] text-[#E8CF96]'
     case 'refund_pending':
     case 'held':
     case 'pending':
     case 'used':
-      return 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+      return 'border-[#B87333]/50 border-l-2 border-l-[#D99B52] bg-[#5C3414]/25 text-[#F0C994]'
     case 'failed':
     case 'void':
     case 'sold_out':
-      return 'border-red-500/40 bg-red-500/15 text-red-300'
+      return 'border-[#8B2424]/60 border-l-2 border-l-[#C93B3B] bg-[#4A1E1B]/45 text-[#F2B5B0]'
     default:
-      return 'border-white/20 bg-white/5 text-[#A7A095]'
+      return 'border-white/15 border-l-2 border-l-[#A7A095]/50 bg-white/[0.04] text-[#A7A095]'
   }
+}
+
+function formatStatusLabel(status: string): string {
+  switch (status) {
+    case 'on_sale':
+      return 'On sale'
+    case 'sold_out':
+      return 'Sold out'
+    case 'draft':
+      return 'Draft'
+    case 'closed':
+      return 'Closed'
+    case 'refund_pending':
+      return 'Refund pending'
+    case 'refunded':
+      return 'Refunded'
+    case 'paid':
+      return 'Paid'
+    case 'held':
+      return 'On hold'
+    case 'expired':
+      return 'Expired'
+    case 'failed':
+      return 'Failed'
+    case 'sent':
+      return 'Sent'
+    case 'pending':
+      return 'Pending'
+    case 'valid':
+      return 'Valid'
+    case 'used':
+      return 'Used'
+    case 'void':
+      return 'Void'
+    default:
+      return status.replace(/_/g, ' ')
+  }
+}
+
+function formatVenueDisplay(venue: string, city: string): string {
+  if (!city) return venue
+  return venue.toLowerCase().includes(city.toLowerCase()) ? venue : `${venue}, ${city}`
+}
+
+function fillPercent(part: number, total: number): number {
+  if (total <= 0) return 0
+  return Math.min(100, Math.max(0, Math.round((part / total) * 100)))
 }
 
 export default function AdminPage({ onNavigateHome }: AdminPageProps) {
@@ -146,6 +193,9 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
   const [auditRows, setAuditRows] = useState<AuditLogDto[]>([])
   const [staffList, setStaffList] = useState<AdminStaffMember[]>([])
   const [loadingTab, setLoadingTab] = useState(false)
+  const [eventSearch, setEventSearch] = useState('')
+  const [eventStatusFilter, setEventStatusFilter] = useState<EventStatus | ''>('')
+  const [busyEventId, setBusyEventId] = useState<string | null>(null)
 
   // Staff management state
   const [showAddStaffForm, setShowAddStaffForm] = useState(false)
@@ -266,16 +316,25 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
     }
   }, [handleUnauthorized])
 
+  const passFilterEventIdRef = useRef(passFilterEventId)
+  const orderFiltersRef = useRef(orderFilters)
+  useEffect(() => {
+    passFilterEventIdRef.current = passFilterEventId
+  }, [passFilterEventId])
+  useEffect(() => {
+    orderFiltersRef.current = orderFilters
+  }, [orderFilters])
+
   const loadPasses = useCallback(
-    async (eventIdFilter = passFilterEventId) => {
+    async (eventIdFilter = passFilterEventIdRef.current) => {
       setLoadingTab(true)
       try {
         const [tiers, evts] = await Promise.all([
           api.getAdminTicketTypes(eventIdFilter || undefined),
-          events.length === 0 ? api.getAdminEvents() : Promise.resolve(events),
+          api.getAdminEvents(),
         ])
         setPasses(tiers)
-        if (events.length === 0) setEvents(evts)
+        setEvents(evts)
       } catch (err) {
         if (!handleUnauthorized(err)) {
           setNotice({ kind: 'error', text: extractErrorMessage(err, 'Failed to load pass tiers.') })
@@ -284,11 +343,11 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
         setLoadingTab(false)
       }
     },
-    [events, handleUnauthorized, passFilterEventId],
+    [handleUnauthorized],
   )
 
   const loadOrders = useCallback(
-    async (filters = orderFilters) => {
+    async (filters = orderFiltersRef.current) => {
       setLoadingTab(true)
       try {
         const data = await api.getAdminOrders({
@@ -307,7 +366,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
         setLoadingTab(false)
       }
     },
-    [handleUnauthorized, orderFilters],
+    [handleUnauthorized],
   )
 
   const loadAudit = useCallback(async () => {
@@ -518,16 +577,65 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
 
   const requestDeleteEvent = (ev: AdminEvent) => {
     setConfirmDialog({
-      title: 'Delete Event',
-      message: `Are you sure you want to permanently delete "${ev.title}" (${ev.slug}) and any unused pass tiers on it? This cannot be undone.`,
-      confirmLabel: 'Delete Event',
+      title: 'Delete event',
+      message: `Permanently delete “${ev.title}” (${ev.slug}) and any unused pass tiers? This cannot be undone.`,
+      confirmLabel: 'Delete event',
       onConfirm: async () => {
         await api.deleteAdminEvent(ev.id)
-        setNotice({ kind: 'success', text: `Event "${ev.title}" deleted.` })
+        setNotice({ kind: 'success', text: `Event “${ev.title}” deleted.` })
         await loadEvents()
       },
     })
   }
+
+  const handleQuickEventStatus = async (ev: AdminEvent, nextStatus: EventStatus) => {
+    if (nextStatus === ev.status) return
+    setBusyEventId(ev.id)
+    setNotice(null)
+    try {
+      await api.updateAdminEvent(ev.id, { status: nextStatus })
+      setNotice({
+        kind: 'success',
+        text: `“${ev.title}” set to ${formatStatusLabel(nextStatus)}.`,
+      })
+      await loadEvents()
+    } catch (err) {
+      if (!handleUnauthorized(err)) {
+        setNotice({ kind: 'error', text: extractErrorMessage(err, 'Could not update event status.') })
+      }
+    } finally {
+      setBusyEventId(null)
+    }
+  }
+
+  const jumpToEventPasses = (eventId: string) => {
+    setNotice(null)
+    setPassFilterEventId(eventId)
+    setTab('passes')
+    void loadPasses(eventId)
+  }
+
+  const refreshActiveTab = () => {
+    setNotice(null)
+    if (tab === 'overview') void loadOverview()
+    else if (tab === 'events') void loadEvents()
+    else if (tab === 'passes') void loadPasses()
+    else if (tab === 'orders') void loadOrders()
+    else if (tab === 'audit') void loadAudit()
+    else if (tab === 'staff') void loadStaff()
+  }
+
+  const filteredEvents = events.filter((ev) => {
+    if (eventStatusFilter && ev.status !== eventStatusFilter) return false
+    const q = eventSearch.trim().toLowerCase()
+    if (!q) return true
+    return (
+      ev.title.toLowerCase().includes(q) ||
+      ev.slug.toLowerCase().includes(q) ||
+      ev.venue.toLowerCase().includes(q) ||
+      ev.city.toLowerCase().includes(q)
+    )
+  })
 
   // Pass Tier CRUD handlers
   const openAddPassForm = () => {
@@ -921,93 +1029,510 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0B0A] text-[#F2E9D7] selection:bg-[#C5A15A] selection:text-[#0B0B0A] flex flex-col">
-      {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-[#C5A15A]/20 bg-[#0B0B0A]/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <img src={belLogo} alt="BEL" className="h-8 w-8 object-contain" />
-            <div>
-              <span className="font-heading text-xs font-bold uppercase tracking-[0.25em] text-[#C5A15A] block">
-                BEL ADMIN DASHBOARD
-              </span>
-              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#A7A095]">
-                {user ? `${user.username} · ${user.role}` : 'SIGN IN REQUIRED'}
-              </span>
+    <div className="relative min-h-screen overflow-x-clip bg-[#070706] text-[#F2E9D7] selection:bg-[#C5A15A] selection:text-[#0B0B0A] flex flex-col">
+      <style>{`
+        html:has(.bel-admin-shell) {
+          scroll-padding-block-start: 84px;
+        }
+        .bel-admin-shell {
+          --bel-void: #070706;
+          --bel-ink: #0B0B0A;
+          --bel-surface: rgba(20, 17, 15, 0.88);
+          --bel-surface-deep: rgba(11, 10, 9, 0.90);
+          --bel-gold: #C5A15A;
+          --bel-gold-bright: #E5C784;
+          --bel-brass: #8C6B37;
+          --bel-oxblood: #4A1E1B;
+          --bel-crimson: #8B2424;
+          --bel-crimson-bright: #C93B3B;
+          --bel-ivory: #F2E9D7;
+          --bel-stone: #A7A095;
+          font-family: "Figtree", system-ui, -apple-system, sans-serif;
+        }
+        /* Admin typography override: Archivo (wide editorial grotesk) + Figtree (clean UI sans) */
+        .bel-admin-shell .font-heading {
+          font-family: "Archivo", "Figtree", system-ui, sans-serif;
+          font-stretch: 112%;
+        }
+        .bel-admin-shell .font-body {
+          font-family: "Figtree", system-ui, -apple-system, sans-serif;
+        }
+        .bel-admin-shell .font-mono {
+          font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+        }
+        .bel-admin-shell h1,
+        .bel-admin-shell h2 {
+          text-box: trim-start cap text;
+          letter-spacing: -0.025em;
+        }
+        .bel-admin-display {
+          font-family: "Archivo", system-ui, sans-serif;
+          font-stretch: 118%;
+          font-weight: 700;
+          letter-spacing: -0.02em;
+          line-height: 1.05;
+        }
+        .bel-trim-badge {
+          text-box: trim-both cap alphabetic;
+        }
+        .bel-num {
+          font-family: "Figtree", system-ui, sans-serif;
+          font-variant-numeric: tabular-nums;
+        }
+        /* Subtle animated header top seam */
+        @keyframes bel-seam-flow {
+          0%, 100% { background-position: 0% 50%; }
+          50% { background-position: 100% 50%; }
+        }
+        .bel-header-seam {
+          background: linear-gradient(90deg, #4A1E1B 0%, #C5A15A 35%, #E5C784 50%, #8B2424 72%, #4A1E1B 100%);
+          background-size: 220% 100%;
+          animation: bel-seam-flow 12s ease-in-out infinite;
+        }
+        /* Header emblem plate */
+        .bel-emblem-plate {
+          position: relative;
+          background: linear-gradient(145deg, rgba(28, 22, 16, 0.96), rgba(11, 10, 9, 0.98));
+          border: 1px solid rgba(197, 161, 90, 0.45);
+          box-shadow: inset 0 1px 0 rgba(229, 199, 132, 0.25), 0 4px 16px rgba(0, 0, 0, 0.55);
+        }
+        .bel-emblem-plate::after {
+          content: '';
+          position: absolute;
+          bottom: -1px;
+          inset-inline-end: -1px;
+          width: 7px;
+          height: 7px;
+          border-inline-end: 2px solid #C93B3B;
+          border-bottom: 2px solid #C93B3B;
+          pointer-events: none;
+        }
+        /* Sharp header nav link */
+        .bel-hdr-link {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          padding: 7px 12px;
+          font-family: "Figtree", system-ui, sans-serif;
+          font-size: 0.8125rem;
+          font-weight: 500;
+          color: #A7A095;
+          white-space: nowrap;
+          border: 1px solid transparent;
+          transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+        }
+        @media (hover: hover) {
+          .bel-hdr-link:hover {
+            color: #F2E9D7;
+            border-color: rgba(197, 161, 90, 0.35);
+            background-color: rgba(197, 161, 90, 0.06);
+          }
+        }
+        /* Operator chip */
+        .bel-operator-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 10px;
+          padding: 5px 12px 5px 5px;
+          border: 1px solid rgba(197, 161, 90, 0.24);
+          background: linear-gradient(135deg, rgba(22, 18, 15, 0.85), rgba(14, 11, 10, 0.92));
+        }
+        .bel-operator-avatar {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 28px;
+          height: 28px;
+          flex-shrink: 0;
+          font-family: "Archivo", system-ui, sans-serif;
+          font-stretch: 112%;
+          font-weight: 700;
+          font-size: 0.8125rem;
+          color: #0B0B0A;
+          background: linear-gradient(135deg, #E5C784, #C5A15A 65%, #8C6B37);
+          clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 5px 100%, 0 calc(100% - 5px));
+        }
+        /* Sharp architectural surface with subtle gold top edge & corner L-brackets */
+        .bel-frame {
+          position: relative;
+          background: linear-gradient(165deg, rgba(26, 22, 19, 0.90) 0%, rgba(14, 12, 11, 0.92) 60%, rgba(22, 11, 11, 0.82) 100%);
+          border: 1px solid rgba(197, 161, 90, 0.22);
+          border-top: 2px solid rgba(197, 161, 90, 0.55);
+          backdrop-filter: blur(10px);
+          transition: border-color 180ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease;
+        }
+        .bel-frame::before,
+        .bel-frame::after {
+          content: '';
+          position: absolute;
+          width: 10px;
+          height: 10px;
+          pointer-events: none;
+          border-color: rgba(197, 161, 90, 0.65);
+          border-style: solid;
+          transition: border-color 180ms ease, width 180ms ease, height 180ms ease;
+        }
+        .bel-frame::before {
+          top: -1px;
+          left: -1px;
+          border-width: 2px 0 0 2px;
+        }
+        .bel-frame::after {
+          bottom: -1px;
+          right: -1px;
+          border-width: 0 2px 2px 0;
+        }
+        .bel-frame-hover:hover {
+          border-color: rgba(197, 161, 90, 0.45);
+          transform: translateY(-2px);
+          box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(139, 36, 36, 0.25);
+        }
+        .bel-frame-hover:hover::before,
+        .bel-frame-hover:hover::after {
+          border-color: rgba(229, 199, 132, 0.95);
+          width: 14px;
+          height: 14px;
+        }
+        .bel-frame-crimson {
+          border-color: rgba(139, 36, 36, 0.5);
+          border-top-color: rgba(201, 59, 59, 0.85);
+          background: linear-gradient(165deg, rgba(44, 17, 16, 0.86) 0%, rgba(16, 10, 10, 0.94) 100%);
+        }
+        .bel-frame-crimson::before,
+        .bel-frame-crimson::after {
+          border-color: rgba(201, 59, 59, 0.8);
+        }
+        /* Subtle crimson-gold interactive row highlight */
+        .bel-row {
+          position: relative;
+          box-shadow: inset 0 0 0 0 #C5A15A;
+          transition: background-color 150ms ease, box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .bel-row:hover {
+          background-color: rgba(197, 161, 90, 0.045);
+          box-shadow: inset 3px 0 0 0 #C5A15A;
+        }
+        .bel-row-crimson:hover {
+          background-color: rgba(139, 36, 36, 0.14);
+          box-shadow: inset 3px 0 0 0 #C93B3B;
+        }
+        /* Sharp bevel secondary button */
+        .bel-btn-ghost {
+          border: 1px solid rgba(197, 161, 90, 0.28);
+          background: rgba(14, 12, 11, 0.72);
+          transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease, transform 140ms ease;
+        }
+        .bel-btn-ghost:hover:not(:disabled) {
+          border-color: rgba(197, 161, 90, 0.8);
+          background: rgba(197, 161, 90, 0.08);
+          color: #E8CF96;
+        }
+        .bel-btn-ghost:active:not(:disabled) {
+          transform: scale(0.98);
+        }
+        .bel-btn-crimson {
+          border: 1px solid rgba(168, 44, 44, 0.55);
+          background: rgba(74, 30, 27, 0.35);
+          color: #F2B5B0;
+          transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 140ms ease;
+        }
+        .bel-btn-crimson:hover:not(:disabled) {
+          background: rgba(139, 36, 36, 0.75);
+          border-color: rgba(201, 59, 59, 0.9);
+          color: #FFFFFF;
+        }
+        .bel-btn-crimson:active:not(:disabled) {
+          transform: scale(0.98);
+        }
+        /* Active tab sliding underline glow */
+        .bel-tab {
+          position: relative;
+          transition: color 160ms ease, background-color 160ms ease;
+        }
+        .bel-tab::after {
+          content: '';
+          position: absolute;
+          left: 0;
+          right: 0;
+          bottom: -1px;
+          height: 2px;
+          background: linear-gradient(90deg, #8B2424 0%, #C5A15A 48%, #E5C784 100%);
+          transform: scaleX(0);
+          transform-origin: center;
+          transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .bel-tab[data-active='true']::after {
+          transform: scaleX(1);
+        }
+        @keyframes bel-panel-in {
+          from { opacity: 0; transform: translateY(8px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes bel-drawer-in {
+          from { opacity: 0.4; transform: translateX(28px); }
+          to { opacity: 1; transform: translateX(0); }
+        }
+        @keyframes bel-dialog-in {
+          from { opacity: 0; transform: scale(0.96) translateY(6px); }
+          to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        @keyframes bel-pulse-dot {
+          0%, 100% { opacity: 1; transform: scale(1); }
+          50% { opacity: 0.45; transform: scale(0.85); }
+        }
+        .bel-panel-enter {
+          animation: bel-panel-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .bel-drawer-enter {
+          animation: bel-drawer-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .bel-dialog-enter {
+          animation: bel-dialog-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .bel-live-dot {
+          animation: bel-pulse-dot 2s ease-in-out infinite;
+        }
+        /* Focus ring */
+        .bel-admin-shell button:focus-visible,
+        .bel-admin-shell a:focus-visible,
+        .bel-admin-shell input:focus-visible,
+        .bel-admin-shell select:focus-visible,
+        .bel-admin-shell textarea:focus-visible {
+          outline: 1px solid #E5C784;
+          outline-offset: 2px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .bel-frame,
+          .bel-btn-gold,
+          .bel-btn-gold::after,
+          .bel-row,
+          .bel-tab::after {
+            transition: none !important;
+          }
+          .bel-panel-enter,
+          .bel-drawer-enter,
+          .bel-dialog-enter,
+          .bel-live-dot,
+          .bel-header-seam {
+            animation: none !important;
+          }
+          .bel-frame-hover:hover {
+            transform: none;
+          }
+        }
+      `}</style>
+
+      {/* Subtle Ambient Arena WebGL Shader Backdrop */}
+      <ArenaShaderBackdrop />
+
+      {/* Redesigned Championship Command Header */}
+      <header className="bel-admin-shell sticky top-0 z-30 border-b border-[#C5A15A]/22 bg-[#080706]/90 backdrop-blur-md">
+        <div aria-hidden="true" className="bel-header-seam h-[2px] w-full" />
+        <div className="mx-auto flex min-h-[68px] max-w-7xl items-center justify-between gap-4 px-4 py-2.5 sm:px-6">
+          {/* Left: Brand Identity */}
+          <div className="flex items-center gap-3.5 min-w-0">
+            <a
+              href="#/admin"
+              className="bel-emblem-plate flex h-11 w-11 shrink-0 items-center justify-center p-1.5"
+              aria-label="BEL Admin Console"
+            >
+              <img src={belLogo} alt="BEL" className="h-full w-full object-contain" />
+            </a>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2.5">
+                <span className="bel-admin-display text-base sm:text-lg text-[#F2E9D7] whitespace-nowrap">
+                  BEL
+                </span>
+                <span className="h-3.5 w-[1px] shrink-0 bg-[#C5A15A]/30" aria-hidden="true" />
+                <span className="font-heading text-xs sm:text-sm font-medium tracking-[0.04em] text-[#E5C784] truncate">
+                  Operations
+                </span>
+              </div>
+              <div className="mt-0.5 flex items-center gap-2 font-body text-xs text-[#A7A095] whitespace-nowrap">
+                <span className="bel-live-dot h-1.5 w-1.5 shrink-0 bg-[#C5A15A]" aria-hidden="true" />
+                <span>Season 1</span>
+                <span className="opacity-40" aria-hidden="true">·</span>
+                <span className="text-[#F2E9D7]/70">{user ? 'Authenticated' : 'Sign in'}</span>
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          {/* Center: Quick Destination Links (desktop) */}
+          <nav
+            aria-label="Quick links"
+            className="hidden lg:flex items-center gap-1 border border-[#C5A15A]/18 bg-[#0E0C0B]/70 p-1"
+          >
+            <a href="#/tickets" target="_blank" rel="noopener noreferrer" className="bel-hdr-link">
+              <svg
+                viewBox="0 0 24 24"
+                className="h-3.5 w-3.5 shrink-0"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="square"
+                aria-hidden="true"
+              >
+                <path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v8a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2V8Z" />
+                <path d="M13 6v12" strokeDasharray="2 2" />
+              </svg>
+              <span>Live tickets</span>
+              <span className="text-[#C5A15A]" aria-hidden="true">↗</span>
+            </a>
             {user?.role === 'admin' && (
-              <a
-                href="#/scan"
-                className="hidden sm:inline-block border border-[#C5A15A]/30 px-3 py-1.5 font-heading text-xs font-bold uppercase tracking-[0.16em] text-[#C5A15A] hover:border-[#C5A15A] transition-colors"
-              >
-                GATE SCANNER
+              <a href="#/scan" className="bel-hdr-link">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-3.5 w-3.5 shrink-0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="square"
+                  aria-hidden="true"
+                >
+                  <path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" />
+                  <path d="M4 12h16" />
+                </svg>
+                <span>Gate scanner</span>
               </a>
-            )}
-            {user && (
-              <button
-                type="button"
-                onClick={() => void handleLogout()}
-                className="border border-[#4A1E1B] bg-[#4A1E1B]/30 px-3 py-1.5 font-heading text-xs font-bold uppercase tracking-[0.16em] text-[#F2E9D7] hover:bg-[#4A1E1B] transition-colors cursor-pointer"
-              >
-                SIGN OUT
-              </button>
             )}
             <button
               type="button"
               onClick={handleBackHome}
-              className="border border-[#C5A15A]/40 px-3 py-1.5 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#F2E9D7] hover:border-[#C5A15A] hover:text-[#C5A15A] transition-colors cursor-pointer"
+              className="bel-hdr-link cursor-pointer"
             >
-              ← HOME
+              <svg
+                viewBox="0 0 24 24"
+                className="h-3.5 w-3.5 shrink-0"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="square"
+                aria-hidden="true"
+              >
+                <path d="M19 12H5M11 6l-6 6 6 6" />
+              </svg>
+              <span>Public site</span>
             </button>
+          </nav>
+
+          {/* Right: Operator Chip + Actions */}
+          <div className="flex items-center gap-2.5 sm:gap-4 shrink-0">
+            {user ? (
+              <>
+                <div className="bel-operator-chip hidden sm:inline-flex">
+                  <span className="bel-operator-avatar" aria-hidden="true">
+                    {user.username.charAt(0).toUpperCase()}
+                  </span>
+                  <div className="min-w-0 leading-[1.2]">
+                    <div className="font-heading text-xs font-semibold text-[#F2E9D7] truncate max-w-[120px]">
+                      <bdi>{user.username}</bdi>
+                    </div>
+                    <div className="font-body text-[0.7rem] text-[#C5A15A]">
+                      {user.role === 'admin' ? 'Admin' : 'Scanner'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  className="bel-btn-crimson inline-flex items-center gap-1.5 px-3 py-2 font-body text-xs font-medium whitespace-nowrap cursor-pointer"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-3.5 w-3.5 shrink-0"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="square"
+                    aria-hidden="true"
+                  >
+                    <path d="M15 4h4v16h-4M10 17l5-5-5-5M15 12H4" />
+                  </svg>
+                  <span>Sign out</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={handleBackHome}
+                className="bel-btn-ghost lg:hidden inline-flex items-center gap-1.5 px-3 py-2 font-body text-xs font-medium text-[#F2E9D7] whitespace-nowrap cursor-pointer"
+              >
+                ← Site
+              </button>
+            )}
           </div>
         </div>
+
+        {/* Compact mobile/tablet quick-link bar below header */}
+        {user && (
+          <div className="flex lg:hidden items-center justify-between gap-2 border-t border-[#C5A15A]/15 bg-[#0A0908]/95 px-4 py-1.5">
+            <span className="font-body text-xs text-[#A7A095] truncate">
+              <bdi className="font-medium text-[#E5C784]">{user.username}</bdi> ·{' '}
+              {user.role === 'admin' ? 'Admin' : 'Scanner'}
+            </span>
+            <div className="flex items-center gap-3 shrink-0 font-body text-xs">
+              {user.role === 'admin' && (
+                <a href="#/scan" className="text-[#C5A15A] hover:text-[#E5C784] whitespace-nowrap">
+                  Scanner
+                </a>
+              )}
+              <a
+                href="#/tickets"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#A7A095] hover:text-[#F2E9D7] whitespace-nowrap"
+              >
+                Tickets ↗
+              </a>
+              <button
+                type="button"
+                onClick={handleBackHome}
+                className="text-[#A7A095] hover:text-[#F2E9D7] whitespace-nowrap cursor-pointer"
+              >
+                ← Site
+              </button>
+            </div>
+          </div>
+        )}
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
+      <main className="bel-admin-shell relative z-10 mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
         {authChecking ? (
-          <div className="mx-auto mt-16 max-w-md border border-[#C5A15A]/30 bg-[#191816] p-8 text-center">
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#A7A095]">
-              Checking session…
-            </p>
+          <div className="bel-frame mx-auto mt-16 max-w-sm p-8 text-center">
+            <p className="font-body text-sm text-[#A7A095]">Checking session…</p>
           </div>
         ) : !user ? (
-          /* Login / Forgot Password Form */
-          <div className="mx-auto mt-10 max-w-md border-2 border-[#C5A15A]/50 bg-[#191816] p-7 shadow-[0_24px_60px_rgba(0,0,0,0.85)]">
-            <div className="font-heading text-xs font-bold uppercase tracking-[0.25em] text-[#C5A15A]">
-              MANAGEMENT CONSOLE
+          /* Login / Forgot Password Card */
+          <div className="bel-frame bel-panel-enter mx-auto mt-8 sm:mt-14 max-w-md p-7 sm:p-8 shadow-[0_28px_70px_rgba(0,0,0,0.75)]">
+            <div className="flex items-center gap-2">
+              <span className="h-[2px] w-5 bg-[#8B2424]" aria-hidden="true" />
+              <p className="font-heading text-xs font-medium uppercase tracking-[0.1em] text-[#C5A15A]">
+                Management console
+              </p>
             </div>
             {showForgotForm ? (
               <>
-                <h1 className="mt-2 font-display text-4xl uppercase tracking-wider text-[#F2E9D7]">
-                  RESET PASSWORD
+                <h1 className="mt-2.5 font-heading text-2xl sm:text-3xl font-semibold leading-[1.15] tracking-[-0.015em] text-[#F2E9D7] text-balance">
+                  Reset your password
                 </h1>
-                <p className="mt-2 font-body text-sm text-[#A7A095]">
-                  Enter your staff username or recovery email. If an active account matches, we&apos;ll email a single-use reset link valid for 30 minutes.
+                <p className="mt-2 font-body text-sm leading-[1.55] text-[#A7A095] text-pretty">
+                  Enter your staff username or recovery email. If an active account matches, we’ll email a single-use reset link valid for 30 minutes.
                 </p>
 
                 {forgotError && (
-                  <div className="mt-4 border border-red-500/50 bg-red-950/40 px-3.5 py-2.5 text-xs font-body text-red-200">
+                  <div className="mt-4 border border-[#8B2424]/70 border-l-2 border-l-[#C93B3B] bg-[#4A1E1B]/45 px-3.5 py-2.5 text-sm font-body leading-[1.45] text-[#F2B5B0]">
                     {forgotError}
                   </div>
                 )}
 
                 {forgotNotice && (
-                  <div className="mt-4 border border-emerald-500/40 bg-emerald-950/35 px-3.5 py-2.5 text-xs font-body text-emerald-200">
+                  <div className="mt-4 border border-[#C5A15A]/45 border-l-2 border-l-[#C5A15A] bg-[#C5A15A]/10 px-3.5 py-2.5 text-sm font-body leading-[1.45] text-[#F2E9D7]">
                     {forgotNotice}
                   </div>
                 )}
 
                 <form onSubmit={(e) => void handleForgotPassword(e)} className="mt-6 space-y-4">
-                  <div>
-                    <label
-                      htmlFor="admin-forgot-identifier"
-                      className="block font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#C5A15A]"
-                    >
-                      USERNAME OR EMAIL
-                    </label>
+                  <Field label="Username or email" htmlFor="admin-forgot-identifier">
                     <input
                       id="admin-forgot-identifier"
                       type="text"
@@ -1015,21 +1540,21 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                       maxLength={160}
                       value={forgotIdentifier}
                       onChange={(e) => setForgotIdentifier(e.target.value)}
-                      placeholder="username or you@belofficial.in"
-                      className="mt-1.5 w-full border border-[#C5A15A]/35 bg-[#0B0B0A] px-3.5 py-2.5 font-mono text-sm text-[#F2E9D7] focus:border-[#C5A15A] focus:outline-none"
+                      placeholder="admin or you@belofficial.in"
+                      className={inputClass}
                     />
-                  </div>
+                  </Field>
 
                   <button
                     type="submit"
                     disabled={forgotSubmitting}
-                    className="w-full bg-[#C5A15A] py-3 font-heading text-sm font-bold uppercase tracking-[0.2em] text-[#0B0B0A] hover:bg-[#F2E9D7] disabled:opacity-50 transition-colors cursor-pointer"
+                    className={primaryBtnClass + ' w-full py-2.5'}
                   >
-                    {forgotSubmitting ? 'SENDING RESET LINK…' : 'SEND RESET LINK'}
+                    {forgotSubmitting ? 'Sending reset link…' : 'Send reset link'}
                   </button>
                 </form>
 
-                <div className="mt-4 text-center">
+                <div className="mt-5 text-center">
                   <button
                     type="button"
                     onClick={() => {
@@ -1037,72 +1562,60 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                       setForgotError(null)
                       setForgotNotice(null)
                     }}
-                    className="font-heading text-xs font-semibold uppercase tracking-[0.18em] text-[#A7A095] hover:text-[#C5A15A] transition-colors cursor-pointer"
+                    className="font-body text-sm text-[#A7A095] hover:text-[#E5C784] transition-colors cursor-pointer"
                   >
-                    ← Back to Sign In
+                    ← Back to sign in
                   </button>
                 </div>
               </>
             ) : (
               <>
-                <h1 className="mt-2 font-display text-4xl uppercase tracking-wider text-[#F2E9D7]">
-                  ADMIN SIGN IN
+                <h1 className="mt-2.5 font-heading text-2xl sm:text-3xl font-semibold leading-[1.15] tracking-[-0.015em] text-[#F2E9D7] text-balance">
+                  Admin sign in
                 </h1>
-                <p className="mt-2 font-body text-sm text-[#A7A095]">
-                  Sign in with your BEL administrator username and password.
+                <p className="mt-2 font-body text-sm leading-[1.55] text-[#A7A095] text-pretty">
+                  Sign in with your BEL administrator credentials to manage events, passes, and orders.
                 </p>
 
                 {authError && (
-                  <div className="mt-4 border border-red-500/50 bg-red-950/40 px-3.5 py-2.5 text-xs font-body text-red-200">
+                  <div className="mt-4 border border-[#8B2424]/70 border-l-2 border-l-[#C93B3B] bg-[#4A1E1B]/45 px-3.5 py-2.5 text-sm font-body leading-[1.45] text-[#F2B5B0]">
                     {authError}
                   </div>
                 )}
 
                 <form onSubmit={(e) => void handleLogin(e)} className="mt-6 space-y-4">
-                  <div>
-                    <label
-                      htmlFor="admin-username"
-                      className="block font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#C5A15A]"
-                    >
-                      USERNAME
-                    </label>
+                  <Field label="Username" htmlFor="admin-username">
                     <input
                       id="admin-username"
                       type="text"
                       autoComplete="username"
                       value={usernameDraft}
                       onChange={(e) => setUsernameDraft(e.target.value)}
-                      className="mt-1.5 w-full border border-[#C5A15A]/35 bg-[#0B0B0A] px-3.5 py-2.5 font-mono text-sm text-[#F2E9D7] focus:border-[#C5A15A] focus:outline-none"
+                      className={inputClass}
                     />
-                  </div>
+                  </Field>
 
-                  <div>
-                    <label
-                      htmlFor="admin-password"
-                      className="block font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#C5A15A]"
-                    >
-                      PASSWORD
-                    </label>
+                  <Field label="Password" htmlFor="admin-password">
                     <input
                       id="admin-password"
                       type="password"
                       autoComplete="current-password"
                       value={passwordDraft}
                       onChange={(e) => setPasswordDraft(e.target.value)}
-                      className="mt-1.5 w-full border border-[#C5A15A]/35 bg-[#0B0B0A] px-3.5 py-2.5 font-mono text-sm text-[#F2E9D7] focus:border-[#C5A15A] focus:outline-none"
+                      className={inputClass}
                     />
-                  </div>
+                  </Field>
 
                   <button
                     type="submit"
                     disabled={loggingIn}
-                    className="w-full bg-[#C5A15A] py-3 font-heading text-sm font-bold uppercase tracking-[0.2em] text-[#0B0B0A] hover:bg-[#F2E9D7] disabled:opacity-50 transition-colors cursor-pointer"
+                    className={primaryBtnClass + ' w-full py-2.5'}
                   >
-                    {loggingIn ? 'SIGNING IN…' : 'SIGN IN'}
+                    {loggingIn ? 'Signing in…' : 'Sign in'}
                   </button>
                 </form>
 
-                <div className="mt-4 text-center">
+                <div className="mt-5 text-center">
                   <button
                     type="button"
                     onClick={() => {
@@ -1112,7 +1625,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                       setForgotNotice(null)
                       setForgotIdentifier(usernameDraft.trim())
                     }}
-                    className="font-heading text-xs font-semibold uppercase tracking-[0.18em] text-[#A7A095] hover:text-[#C5A15A] transition-colors cursor-pointer"
+                    className="font-body text-sm text-[#A7A095] hover:text-[#E5C784] transition-colors cursor-pointer"
                   >
                     Forgot password?
                   </button>
@@ -1122,88 +1635,124 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
           </div>
         ) : user.role !== 'admin' ? (
           /* Non-admin block */
-          <div className="mx-auto mt-12 max-w-lg border-2 border-red-500/50 bg-[#191816] p-8 text-center">
-            <div className="font-mono text-xs font-bold uppercase tracking-[0.22em] text-red-400">
-              ACCESS RESTRICTED
-            </div>
-            <h1 className="mt-2 font-display text-4xl uppercase tracking-wider text-[#F2E9D7]">
-              Admin access required
+          <div className="bel-frame bel-frame-crimson bel-panel-enter mx-auto mt-12 max-w-lg p-8 text-center">
+            <p className="font-heading text-xs font-medium uppercase tracking-[0.1em] text-[#F2B5B0]">
+              Access restricted
+            </p>
+            <h1 className="mt-2 font-heading text-2xl sm:text-3xl font-semibold leading-[1.15] tracking-[-0.015em] text-[#F2E9D7] text-balance">
+              Administrator access required
             </h1>
-            <p className="mt-3 font-body text-sm text-[#A7A095]">
-              You are signed in as <strong className="text-[#F2E9D7]">{user.username}</strong> ({user.role}
-              ). Only administrator accounts can view sales, edit passes, or manage orders.
+            <p className="mx-auto mt-3 max-w-md font-body text-sm leading-[1.55] text-[#A7A095] text-pretty">
+              Signed in as <strong className="font-medium text-[#F2E9D7]">{user.username}</strong> ({user.role}). Only administrator accounts can manage events, passes, or orders.
             </p>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-              <a
-                href="#/scan"
-                className="bg-[#C5A15A] px-5 py-2.5 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#0B0B0A] hover:bg-[#F2E9D7] transition-colors"
-              >
-                OPEN GATE SCANNER
+              <a href="#/scan" className={primaryBtnClass}>
+                Open gate scanner
               </a>
               <button
                 type="button"
                 onClick={() => void handleLogout()}
-                className="border border-white/25 px-5 py-2.5 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#F2E9D7] hover:border-[#C5A15A] cursor-pointer"
+                className={secondaryBtnClass}
               >
-                SIGN OUT
+                Sign out
               </button>
             </div>
           </div>
         ) : (
           /* Admin Workspace */
           <div className="space-y-6">
-            {/* Navigation Tabs */}
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#C5A15A]/25 pb-3">
-              <div className="flex flex-wrap gap-2">
+            {/* Architectural Hairline Tab Rail */}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-[#C5A15A]/22">
+              <nav
+                aria-label="Admin sections"
+                className="flex items-center gap-0.5 overflow-x-auto"
+              >
                 {(
                   [
-                    { id: 'overview', label: 'Overview' },
-                    { id: 'events', label: 'Events' },
-                    { id: 'passes', label: 'Passes' },
-                    { id: 'orders', label: 'Orders' },
-                    { id: 'audit', label: 'Audit' },
-                    { id: 'staff', label: 'Staff' },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setNotice(null)
-                      setTab(item.id)
-                    }}
-                    className={`px-4 py-2 font-heading text-xs font-bold uppercase tracking-[0.18em] transition-colors cursor-pointer ${
-                      tab === item.id
-                        ? 'bg-[#C5A15A] text-[#0B0B0A]'
-                        : 'border border-[#C5A15A]/25 bg-[#191816] text-[#A7A095] hover:border-[#C5A15A]/60 hover:text-[#F2E9D7]'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
+                    {
+                      id: 'overview',
+                      label: 'Overview',
+                      badge:
+                        overview && overview.totals.refundPendingOrders > 0
+                          ? overview.totals.refundPendingOrders
+                          : null,
+                      badgeTone: 'crimson' as const,
+                    },
+                    { id: 'events', label: 'Events', badge: events.length > 0 ? events.length : null, badgeTone: 'gold' as const },
+                    { id: 'passes', label: 'Passes', badge: passes.length > 0 ? passes.length : null, badgeTone: 'gold' as const },
+                    { id: 'orders', label: 'Orders', badge: orders.length > 0 ? orders.length : null, badgeTone: 'gold' as const },
+                    { id: 'audit', label: 'Audit', badge: null, badgeTone: 'gold' as const },
+                    { id: 'staff', label: 'Staff', badge: staffList.length > 0 ? staffList.length : null, badgeTone: 'gold' as const },
+                  ]
+                ).map((item) => {
+                  const active = tab === item.id
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-active={active}
+                      onClick={() => {
+                        setNotice(null)
+                        setTab(item.id as AdminTab)
+                      }}
+                      className={`bel-tab inline-flex items-center gap-2 px-4 py-3 font-heading text-sm font-medium tracking-[0.03em] whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'bg-[#C5A15A]/[0.09] text-[#F2E9D7]'
+                          : 'text-[#A7A095] hover:bg-white/[0.03] hover:text-[#E5C784]'
+                      }`}
+                    >
+                      <span>{item.label}</span>
+                      {item.badge !== null && (
+                        <span
+                          className={`bel-num bel-trim-badge border px-1.5 py-0.5 text-[0.7rem] font-semibold leading-none ${
+                            item.badgeTone === 'crimson'
+                              ? 'border-[#C93B3B]/60 bg-[#4A1E1B]/70 text-[#F2B5B0]'
+                              : active
+                                ? 'border-[#C5A15A]/55 bg-[#C5A15A]/20 text-[#E8CF96]'
+                                : 'border-white/15 bg-white/[0.04] text-[#A7A095]'
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
+              </nav>
 
-              {loadingTab && (
-                <span className="font-mono text-xs uppercase tracking-wider text-[#C5A15A]">
-                  Refreshing…
-                </span>
-              )}
+              <div className="flex items-center justify-end gap-3 pb-2.5 shrink-0">
+                {loadingTab && (
+                  <span className="inline-flex items-center gap-1.5 font-body text-xs text-[#E5C784]" aria-live="polite">
+                    <span className="bel-live-dot h-1.5 w-1.5 bg-[#C5A15A]" aria-hidden="true" />
+                    Updating…
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={refreshActiveTab}
+                  disabled={loadingTab}
+                  className={secondaryBtnClass}
+                >
+                  Refresh
+                </button>
+              </div>
             </div>
 
-            {/* Inline Success / Error Banner */}
+            {/* Inline Notice Banner */}
             {notice && (
               <div
-                className={`flex items-center justify-between gap-4 border px-4 py-3 text-sm font-body ${
+                role={notice.kind === 'error' ? 'alert' : 'status'}
+                className={`bel-panel-enter flex items-start justify-between gap-4 border border-l-4 px-4 py-3 text-sm font-body leading-[1.5] backdrop-blur-sm ${
                   notice.kind === 'success'
-                    ? 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200'
-                    : 'border-red-500/50 bg-red-950/40 text-red-200'
+                    ? 'border-[#C5A15A]/45 border-l-[#C5A15A] bg-[#1D1810]/90 text-[#F2E9D7]'
+                    : 'border-[#8B2424]/70 border-l-[#C93B3B] bg-[#361312]/90 text-[#F5C7C3]'
                 }`}
               >
-                <span>{notice.text}</span>
+                <span className="text-pretty">{notice.text}</span>
                 <button
                   type="button"
                   onClick={() => setNotice(null)}
-                  className="font-mono text-xs uppercase opacity-70 hover:opacity-100 cursor-pointer"
+                  className="shrink-0 font-body text-xs font-medium text-[#E5C784] opacity-80 hover:opacity-100 cursor-pointer"
                 >
                   Dismiss
                 </button>
@@ -1212,56 +1761,56 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
 
             {/* ── OVERVIEW TAB ── */}
             {tab === 'overview' && overview && (
-              <div className="space-y-6">
-                {/* Pending Refunds FIRST (high visibility) */}
+              <div key="overview" className="bel-panel-enter space-y-6">
                 {overview.refundPendingOrders.length > 0 && (
-                  <section className="border-2 border-amber-500 bg-amber-950/30 p-5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <span className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-amber-300">
-                          ACTION REQUIRED · {overview.refundPendingOrders.length} ORDER(S)
-                        </span>
-                        <h2 className="mt-1 font-heading text-lg font-bold uppercase tracking-wider text-[#F2E9D7]">
-                          Pending Refunds (Sold-Out / Interrupted Payments)
-                        </h2>
-                      </div>
-                    </div>
+                  <section className="bel-frame bel-frame-crimson p-5 sm:p-6">
+                    <p className="font-heading text-xs font-medium uppercase tracking-[0.08em] text-[#F2B5B0]">
+                      Action required · {overview.refundPendingOrders.length} pending
+                    </p>
+                    <h2 className="mt-1 font-heading text-lg font-semibold leading-[1.25] tracking-[-0.01em] text-[#F2E9D7]">
+                      Pending refunds
+                    </h2>
+                    <p className="mt-1 font-body text-sm leading-[1.5] text-[#F2E9D7]/70 text-pretty">
+                      Payments captured after a hold expired or a tier sold out. Review and refund promptly.
+                    </p>
 
                     <div className="mt-4 overflow-x-auto">
-                      <table className="w-full text-left text-xs">
+                      <table className="w-full text-left text-sm">
                         <thead>
-                          <tr className="border-b border-amber-500/30 font-heading uppercase tracking-wider text-amber-200">
-                            <th className="py-2 pr-4">Order</th>
-                            <th className="py-2 pr-4">Buyer</th>
-                            <th className="py-2 pr-4">Contact</th>
-                            <th className="py-2 pr-4">Amount</th>
-                            <th className="py-2 pr-4">Created</th>
-                            <th className="py-2 text-right">Action</th>
+                          <tr className="border-b border-[#C93B3B]/30 text-xs font-medium uppercase tracking-[0.06em] text-[#F2B5B0]/85">
+                            <th className="py-2.5 pr-4">Order</th>
+                            <th className="py-2.5 pr-4">Buyer</th>
+                            <th className="py-2.5 pr-4">Contact</th>
+                            <th className="py-2.5 pr-4 text-right">Amount</th>
+                            <th className="py-2.5 pr-4">Created</th>
+                            <th className="py-2.5 text-right">Action</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-amber-500/20">
+                        <tbody className="divide-y divide-[#C93B3B]/15">
                           {overview.refundPendingOrders.map((ord) => (
-                            <tr key={ord.id}>
-                              <td className="py-2.5 pr-4 font-mono text-[#F2E9D7]">
+                            <tr key={ord.id} className="bel-row-crimson">
+                              <td className="py-3 pr-4 font-mono text-xs text-[#F2E9D7] tabular-nums">
                                 {ord.id.slice(0, 8)}
                               </td>
-                              <td className="py-2.5 pr-4 font-body text-[#F2E9D7]">{ord.buyerName}</td>
-                              <td className="py-2.5 pr-4 font-mono text-[#A7A095]">
-                                {ord.buyerPhone} · {ord.buyerEmail}
+                              <td className="py-3 pr-4 font-body font-medium text-[#F2E9D7]">
+                                {ord.buyerName}
                               </td>
-                              <td className="py-2.5 pr-4 font-mono font-bold text-amber-300">
+                              <td className="py-3 pr-4 font-body text-xs text-[#A7A095]">
+                                <bdi>{ord.buyerPhone}</bdi> · <bdi className="break-all">{ord.buyerEmail}</bdi>
+                              </td>
+                              <td className="py-3 pr-4 text-right bel-num text-xs font-semibold text-[#E5C784]">
                                 {formatPaise(ord.amountPaise)}
                               </td>
-                              <td className="py-2.5 pr-4 font-mono text-[#A7A095]">
+                              <td className="py-3 pr-4 font-body text-xs text-[#A7A095] whitespace-nowrap tabular-nums">
                                 {formatDateTime(ord.createdAt)}
                               </td>
-                              <td className="py-2.5 text-right">
+                              <td className="py-3 text-right">
                                 <button
                                   type="button"
                                   onClick={() => void openOrderDetail(ord.id)}
-                                  className="bg-amber-400 px-3 py-1 font-heading text-[11px] font-bold uppercase tracking-wider text-[#0B0B0A] hover:bg-amber-300 cursor-pointer"
+                                  className="bel-btn-gold px-3 py-1.5 font-body text-xs font-semibold whitespace-nowrap cursor-pointer"
                                 >
-                                  Review &amp; Refund
+                                  Review &amp; refund
                                 </button>
                               </td>
                             </tr>
@@ -1273,124 +1822,149 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                 )}
 
                 {/* Summary KPIs */}
-                <section className="grid grid-cols-2 gap-4 md:grid-cols-5">
+                <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
                   <KpiCard
-                    label="Paid Revenue"
+                    label="Gross revenue"
                     value={formatPaise(overview.totals.grossRevenuePaise)}
+                    sub={`${overview.totals.paidOrders} paid ${overview.totals.paidOrders === 1 ? 'order' : 'orders'}`}
                     accent="gold"
                   />
-                  <KpiCard label="Paid Orders" value={String(overview.totals.paidOrders)} />
                   <KpiCard
-                    label="Passes Issued"
+                    label="Paid orders"
+                    value={String(overview.totals.paidOrders)}
+                    sub={overview.totals.heldOrders > 0 ? `${overview.totals.heldOrders} on hold` : 'No active holds'}
+                  />
+                  <KpiCard
+                    label="Passes issued"
                     value={String(overview.totals.ticketsIssued)}
+                    sub={`Across ${overview.salesByEvent.length} ${overview.salesByEvent.length === 1 ? 'event' : 'events'}`}
                   />
                   <KpiCard
-                    label="Gate Scanned"
+                    label="Checked in"
                     value={String(overview.totals.ticketsScanned)}
+                    sub={
+                      overview.totals.ticketsIssued > 0
+                        ? `${fillPercent(overview.totals.ticketsScanned, overview.totals.ticketsIssued)}% of issued`
+                        : 'Gate idle'
+                    }
                   />
                   <KpiCard
-                    label="Refund Pending"
+                    label="Pending refunds"
                     value={String(overview.totals.refundPendingOrders)}
-                    accent={overview.totals.refundPendingOrders > 0 ? 'amber' : undefined}
+                    sub={overview.totals.refundedOrders > 0 ? `${overview.totals.refundedOrders} refunded` : 'All clear'}
+                    accent={overview.totals.refundPendingOrders > 0 ? 'crimson' : undefined}
                   />
                 </section>
 
-                {/* Sales & Remaining by Event / Pass */}
-                <section className="border border-[#C5A15A]/30 bg-[#191816] p-5">
-                  <div className="flex items-center justify-between gap-3">
-                    <h2 className="font-heading text-sm font-bold uppercase tracking-[0.2em] text-[#C5A15A]">
-                      Sales &amp; Remaining Inventory by Event
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => void loadOverview()}
-                      className="font-heading text-xs uppercase tracking-wider text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
-                    >
-                      Refresh
-                    </button>
+                {/* Sales by Event */}
+                <section className="space-y-4">
+                  <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="h-[2px] w-4 bg-[#8B2424]" aria-hidden="true" />
+                        <h2 className="font-heading text-lg font-semibold leading-[1.2] tracking-[0.01em] text-[#F2E9D7]">
+                          Sales &amp; inventory
+                        </h2>
+                      </div>
+                      <p className="mt-1 font-body text-sm text-[#A7A095]">
+                        Live sold, held, and remaining seats by event and pass tier.
+                      </p>
+                    </div>
                   </div>
 
                   {overview.salesByEvent.length === 0 ? (
-                    <p className="mt-4 font-body text-sm text-[#A7A095]">No events found yet.</p>
+                    <div className="bel-frame p-8 text-center">
+                      <p className="font-body text-sm text-[#A7A095]">No events found yet.</p>
+                    </div>
                   ) : (
-                    <div className="mt-4 space-y-5">
-                      {overview.salesByEvent.map((ev) => (
-                        <div key={ev.eventId} className="border border-[#C5A15A]/20 bg-[#0B0B0A] p-4">
-                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="font-heading text-base font-bold uppercase text-[#F2E9D7]">
-                                  {ev.title}
-                                </span>
-                                <span
-                                  className={`border px-2 py-0.5 font-mono text-[10px] uppercase ${statusBadgeClass(ev.status)}`}
-                                >
-                                  {ev.status}
-                                </span>
+                    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                      {overview.salesByEvent.map((ev) => {
+                        const soldPct = fillPercent(ev.sold, ev.capacity)
+                        const heldPct = fillPercent(ev.held, ev.capacity)
+                        return (
+                          <div
+                            key={ev.eventId}
+                            className="bel-frame bel-frame-hover p-5 flex flex-col gap-4"
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                  <h3 className="font-heading text-base font-semibold leading-[1.25] text-[#F2E9D7]">
+                                    {ev.title}
+                                  </h3>
+                                  <span
+                                    className={`inline-flex items-center gap-1.5 border px-2 py-0.5 font-body text-xs font-medium whitespace-nowrap ${statusBadgeClass(ev.status)}`}
+                                  >
+                                    {ev.status === 'on_sale' && (
+                                      <span className="bel-live-dot h-1.5 w-1.5 bg-[#E5C784]" aria-hidden="true" />
+                                    )}
+                                    {formatStatusLabel(ev.status)}
+                                  </span>
+                                </div>
+                                <p className="mt-1 font-body text-xs text-[#A7A095] tabular-nums">
+                                  {ev.city} · {formatDateTime(ev.startsAt)} IST
+                                </p>
                               </div>
-                              <div className="font-mono text-[11px] text-[#A7A095]">
-                                Season {ev.season} · {ev.city} · {formatDateTime(ev.startsAt)} IST
+                              <div className="text-right shrink-0">
+                                <div className="bel-num text-base font-semibold text-[#E5C784]">
+                                  {formatPaise(ev.revenuePaise)}
+                                </div>
+                                <div className="font-body text-xs text-[#A7A095] tabular-nums">
+                                  {soldPct}% sold
+                                </div>
                               </div>
                             </div>
-                            <div className="text-right font-mono text-xs">
-                              <div className="font-bold text-[#C5A15A]">
-                                {formatPaise(ev.revenuePaise)}
-                              </div>
-                              <div className="text-[#A7A095]">
-                                {ev.sold} sold · {ev.held} held · {ev.remaining} left
-                              </div>
-                            </div>
-                          </div>
 
-                          <div className="mt-3 overflow-x-auto">
-                            <table className="w-full text-left text-xs">
-                              <thead>
-                                <tr className="font-heading uppercase tracking-wider text-[#A7A095]">
-                                  <th className="py-1.5 pr-4">Pass Tier</th>
-                                  <th className="py-1.5 pr-4">Price</th>
-                                  <th className="py-1.5 pr-4">Capacity</th>
-                                  <th className="py-1.5 pr-4">Sold</th>
-                                  <th className="py-1.5 pr-4">Held</th>
-                                  <th className="py-1.5 pr-4">Remaining</th>
-                                  <th className="py-1.5 text-right">Revenue</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-white/5">
-                                {ev.tiers.map((tier) => (
-                                  <tr key={tier.id}>
-                                    <td className="py-2 pr-4 font-body text-[#F2E9D7]">
-                                      {tier.name}
-                                      {!tier.active && (
-                                        <span className="ml-2 font-mono text-[10px] uppercase text-[#A7A095]">
-                                          (inactive)
-                                        </span>
-                                      )}
-                                    </td>
-                                    <td className="py-2 pr-4 font-mono text-[#F2E9D7]">
-                                      {formatPaise(tier.pricePaise)}
-                                    </td>
-                                    <td className="py-2 pr-4 font-mono text-[#A7A095]">
-                                      {tier.capacity}
-                                    </td>
-                                    <td className="py-2 pr-4 font-mono text-emerald-300">
-                                      {tier.sold}
-                                    </td>
-                                    <td className="py-2 pr-4 font-mono text-amber-300">
-                                      {tier.held}
-                                    </td>
-                                    <td className="py-2 pr-4 font-mono font-bold text-[#F2E9D7]">
-                                      {tier.remaining}
-                                    </td>
-                                    <td className="py-2 text-right font-mono text-[#C5A15A]">
-                                      {formatPaise(tier.revenuePaise)}
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
+                            {/* Razor-sharp capacity track */}
+                            <div>
+                              <div className="h-1.5 w-full overflow-hidden bg-white/[0.08] flex">
+                                <div
+                                  className="h-full bg-gradient-to-r from-[#8C6B37] via-[#C5A15A] to-[#E5C784] transition-all duration-500"
+                                  style={{ width: `${soldPct}%` }}
+                                />
+                                <div
+                                  className="h-full bg-[#C93B3B] transition-all duration-500"
+                                  style={{ width: `${heldPct}%` }}
+                                />
+                              </div>
+                              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-body text-xs text-[#A7A095] tabular-nums">
+                                <span>
+                                  <strong className="font-medium text-[#E5C784]">{ev.sold}</strong> sold ·{' '}
+                                  <strong className="font-medium text-[#F2B5B0]">{ev.held}</strong> held ·{' '}
+                                  <strong className="font-medium text-[#F2E9D7]">{ev.remaining}</strong> left of {ev.capacity}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => jumpToEventPasses(ev.eventId)}
+                                  className="font-medium text-[#C5A15A] hover:text-[#E5C784] transition-colors whitespace-nowrap cursor-pointer"
+                                >
+                                  Manage passes →
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="border-t border-[#C5A15A]/15 pt-3 space-y-1.5">
+                              {ev.tiers.map((tier) => (
+                                <div
+                                  key={tier.id}
+                                  className="flex items-center justify-between gap-3 text-xs"
+                                >
+                                  <div className="min-w-0 truncate font-body text-[#F2E9D7]/90">
+                                    {tier.name}
+                                    {!tier.active && (
+                                      <span className="ml-2 text-[#A7A095]">(Hidden)</span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-3 shrink-0 bel-num">
+                                    <span className="text-[#A7A095]">{formatPaise(tier.pricePaise)}</span>
+                                    <span className="text-[#F2E9D7] font-medium">{tier.remaining} left</span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        )
+                      })}
                     </div>
                   )}
                 </section>
@@ -1399,38 +1973,82 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
 
             {/* ── EVENTS TAB ── */}
             {tab === 'events' && (
-              <div className="space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+              <div key="events" className="bel-panel-enter space-y-5">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
                   <div>
-                    <h2 className="font-heading text-lg font-bold uppercase tracking-wider text-[#F2E9D7]">
-                      Events (All Statuses)
-                    </h2>
-                    <p className="font-body text-xs text-[#A7A095]">
-                      Create or update BEL events across draft, on sale, sold out, and closed statuses.
+                    <div className="flex items-center gap-2">
+                      <span className="h-[2px] w-4 bg-[#8B2424]" aria-hidden="true" />
+                      <h2 className="font-heading text-2xl font-semibold leading-[1.2] tracking-[-0.01em] text-[#F2E9D7] text-balance">
+                        Events
+                      </h2>
+                    </div>
+                    <p className="mt-1 max-w-[65ch] font-body text-sm leading-[1.5] text-[#A7A095] text-pretty">
+                      Change status right in the table, jump directly into pass tiers, or add a new event.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={openAddEventForm}
-                    className="bg-[#C5A15A] px-4 py-2 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#0B0B0A] hover:bg-[#F2E9D7] transition-colors cursor-pointer"
+                    className={primaryBtnClass + ' self-start sm:self-auto'}
                   >
-                    + Add Event
+                    + Add event
                   </button>
+                </div>
+
+                {/* Search & Sharp Filter Tabs */}
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { value: '', label: 'All' },
+                        { value: 'on_sale', label: 'On sale' },
+                        { value: 'draft', label: 'Draft' },
+                        { value: 'sold_out', label: 'Sold out' },
+                        { value: 'closed', label: 'Closed' },
+                      ] as const
+                    ).map((chip) => {
+                      const active = eventStatusFilter === chip.value
+                      return (
+                        <button
+                          key={chip.value || 'all'}
+                          type="button"
+                          onClick={() => setEventStatusFilter(chip.value)}
+                          className={`border px-3 py-1.5 font-body text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                            active
+                              ? 'border-[#C5A15A] border-l-2 border-l-[#C93B3B] bg-[#C5A15A]/15 text-[#E8CF96]'
+                              : 'border-white/12 bg-[#0E0C0B]/80 text-[#A7A095] hover:border-[#C5A15A]/45 hover:text-[#F2E9D7]'
+                          }`}
+                        >
+                          {chip.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <div className="w-full sm:w-64">
+                    <input
+                      type="search"
+                      value={eventSearch}
+                      onChange={(e) => setEventSearch(e.target.value)}
+                      placeholder="Filter by title, slug, city…"
+                      aria-label="Filter events"
+                      className={inputClass}
+                    />
+                  </div>
                 </div>
 
                 {showEventForm && (
                   <form
                     onSubmit={(e) => void handleSaveEvent(e)}
-                    className="border-2 border-[#C5A15A]/50 bg-[#191816] p-5 space-y-4"
+                    className="bel-frame bel-panel-enter p-5 sm:p-6 space-y-5"
                   >
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-heading text-sm font-bold uppercase tracking-[0.2em] text-[#C5A15A]">
-                        {editingEventId ? 'Edit Event' : 'New Event'}
+                    <div className="flex items-center justify-between gap-4 border-b border-[#C5A15A]/20 pb-3">
+                      <h3 className="font-heading text-lg font-semibold leading-[1.25] text-[#E5C784]">
+                        {editingEventId ? 'Edit event' : 'New event'}
                       </h3>
                       <button
                         type="button"
                         onClick={() => setShowEventForm(false)}
-                        className="font-mono text-xs uppercase text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                        className="font-body text-sm text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -1446,7 +2064,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                           className={inputClass}
                         />
                       </Field>
-                      <Field label="URL Slug * (lowercase & hyphens)">
+                      <Field label="URL slug * (lowercase & hyphens)">
                         <input
                           required
                           value={eventForm.slug}
@@ -1463,10 +2081,10 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                           }
                           className={inputClass}
                         >
-                          <option value="draft">draft (hidden from buyers)</option>
-                          <option value="on_sale">on_sale (live for booking)</option>
-                          <option value="sold_out">sold_out</option>
-                          <option value="closed">closed</option>
+                          <option value="draft">Draft (hidden from buyers)</option>
+                          <option value="on_sale">On sale (live for booking)</option>
+                          <option value="sold_out">Sold out</option>
+                          <option value="closed">Closed</option>
                         </select>
                       </Field>
                       <Field label="Venue *">
@@ -1487,7 +2105,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                           className={inputClass}
                         />
                       </Field>
-                      <Field label="Start Date & Time *">
+                      <Field label="Start date & time *">
                         <input
                           required
                           type="datetime-local"
@@ -1507,7 +2125,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                           className={inputClass}
                         />
                       </Field>
-                      <Field label="Hero Image Path (optional)">
+                      <Field label="Hero image path (optional)">
                         <input
                           value={eventForm.heroImage}
                           onChange={(e) => setEventForm({ ...eventForm, heroImage: e.target.value })}
@@ -1517,165 +2135,195 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                       </Field>
                     </div>
 
-                    <div className="flex justify-end gap-3 pt-2">
+                    <div className="flex justify-end gap-2.5 border-t border-[#C5A15A]/15 pt-4">
                       <button
                         type="button"
                         onClick={() => setShowEventForm(false)}
-                        className="border border-white/20 px-4 py-2 font-heading text-xs font-bold uppercase tracking-wider text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                        className={secondaryBtnClass}
                       >
                         Cancel
                       </button>
-                      <button
-                        type="submit"
-                        disabled={savingEvent}
-                        className="bg-[#C5A15A] px-5 py-2 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#0B0B0A] hover:bg-[#F2E9D7] disabled:opacity-50 cursor-pointer"
-                      >
-                        {savingEvent ? 'Saving…' : editingEventId ? 'Save Changes' : 'Create Event'}
+                      <button type="submit" disabled={savingEvent} className={primaryBtnClass}>
+                        {savingEvent ? 'Saving…' : editingEventId ? 'Save changes' : 'Create event'}
                       </button>
                     </div>
                   </form>
                 )}
 
-                <div className="overflow-x-auto border border-[#C5A15A]/25 bg-[#191816]">
-                  <table className="w-full text-left text-xs">
+                <div className="bel-frame overflow-x-auto">
+                  <table className="w-full text-left text-sm">
                     <thead>
-                      <tr className="border-b border-[#C5A15A]/20 font-heading uppercase tracking-wider text-[#C5A15A]">
-                        <th className="p-3">Event</th>
-                        <th className="p-3">Season</th>
-                        <th className="p-3">Venue &amp; Date</th>
-                        <th className="p-3">Status</th>
-                        <th className="p-3">Pass Tiers</th>
-                        <th className="p-3 text-right">Actions</th>
+                      <tr className="border-b border-[#C5A15A]/22 bg-[#0B0A09]/70 text-xs font-medium uppercase tracking-[0.06em] text-[#C5A15A]">
+                        <th className="px-4 py-3.5">Event</th>
+                        <th className="px-4 py-3.5">Venue &amp; date</th>
+                        <th className="px-4 py-3.5">Status</th>
+                        <th className="px-4 py-3.5">Passes</th>
+                        <th className="px-4 py-3.5 text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-white/10">
-                      {events.map((ev) => (
-                        <tr key={ev.id} className="hover:bg-white/[0.02]">
-                          <td className="p-3">
-                            <div className="font-heading font-bold text-[#F2E9D7]">{ev.title}</div>
-                            <div className="font-mono text-[11px] text-[#A7A095]">{ev.slug}</div>
-                          </td>
-                          <td className="p-3 font-mono text-[#F2E9D7]">S{ev.season}</td>
-                          <td className="p-3">
-                            <div className="text-[#F2E9D7]">
-                              {ev.venue}, {ev.city}
-                            </div>
-                            <div className="font-mono text-[11px] text-[#A7A095]">
-                              {formatDateTime(ev.startsAt)} IST
-                            </div>
-                          </td>
-                          <td className="p-3">
-                            <span
-                              className={`border px-2 py-0.5 font-mono text-[10px] uppercase ${statusBadgeClass(ev.status)}`}
-                            >
-                              {ev.status}
-                            </span>
-                          </td>
-                          <td className="p-3 font-mono text-[#A7A095]">{ev.ticketTypes.length}</td>
-                          <td className="p-3 text-right">
-                            <div className="inline-flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => openEditEventForm(ev)}
-                                className="border border-[#C5A15A]/40 px-2.5 py-1 font-heading text-[11px] uppercase tracking-wider text-[#C5A15A] hover:bg-[#C5A15A] hover:text-[#0B0B0A] cursor-pointer"
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                disabled={ev.hasDependencies}
-                                title={
-                                  ev.hasDependencies
-                                    ? 'Cannot delete: orders or tickets already exist for this event.'
-                                    : 'Delete event'
-                                }
-                                onClick={() => requestDeleteEvent(ev)}
-                                className="border border-red-500/40 px-2.5 py-1 font-heading text-[11px] uppercase tracking-wider text-red-300 hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-                              >
-                                Delete
-                              </button>
-                            </div>
-                            {ev.hasDependencies && (
-                              <div className="mt-1 font-body text-[10px] text-[#A7A095]">
-                                Has orders/tickets
-                              </div>
-                            )}
+                    <tbody className="divide-y divide-white/[0.07]">
+                      {filteredEvents.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-10 text-center font-body text-sm text-[#A7A095]">
+                            No events match your filter.
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        filteredEvents.map((ev) => {
+                          const rowBusy = busyEventId === ev.id
+                          return (
+                            <tr key={ev.id} className="bel-row">
+                              <td className="px-4 py-4 align-middle">
+                                <div className="font-heading text-base font-medium leading-[1.25] text-[#F2E9D7]">
+                                  {ev.title}
+                                </div>
+                                <div className="mt-0.5 font-mono text-xs text-[#A7A095]">
+                                  {ev.slug}
+                                </div>
+                              </td>
+                              <td className="px-4 py-4 align-middle">
+                                <div className="font-body text-sm leading-[1.4] text-[#F2E9D7]">
+                                  {formatVenueDisplay(ev.venue, ev.city)}
+                                </div>
+                                <div className="mt-0.5 font-body text-xs text-[#A7A095] whitespace-nowrap tabular-nums">
+                                  {formatDateTime(ev.startsAt)} IST
+                                </div>
+                              </td>
+                              <td className="px-4 py-4 align-middle">
+                                <select
+                                  aria-label={`Status for ${ev.title}`}
+                                  value={ev.status}
+                                  disabled={rowBusy}
+                                  onChange={(e) =>
+                                    void handleQuickEventStatus(ev, e.target.value as EventStatus)
+                                  }
+                                  className={`border px-2.5 py-1 font-body text-xs font-medium focus:outline-none disabled:opacity-50 cursor-pointer ${statusBadgeClass(ev.status)}`}
+                                >
+                                  <option className="bg-[#12100E] text-[#F2E9D7]" value="on_sale">
+                                    On sale
+                                  </option>
+                                  <option className="bg-[#12100E] text-[#F2E9D7]" value="draft">
+                                    Draft
+                                  </option>
+                                  <option className="bg-[#12100E] text-[#F2E9D7]" value="sold_out">
+                                    Sold out
+                                  </option>
+                                  <option className="bg-[#12100E] text-[#F2E9D7]" value="closed">
+                                    Closed
+                                  </option>
+                                </select>
+                              </td>
+                              <td className="px-4 py-4 align-middle">
+                                <button
+                                  type="button"
+                                  onClick={() => jumpToEventPasses(ev.id)}
+                                  className="inline-flex items-center gap-1.5 font-body text-xs font-medium text-[#C5A15A] hover:text-[#E5C784] transition-colors whitespace-nowrap tabular-nums cursor-pointer"
+                                >
+                                  <span>
+                                    {ev.ticketTypes.length} {ev.ticketTypes.length === 1 ? 'tier' : 'tiers'}
+                                  </span>
+                                  <span aria-hidden="true">→</span>
+                                </button>
+                              </td>
+                              <td className="px-4 py-4 align-middle text-right">
+                                <div className="inline-flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditEventForm(ev)}
+                                    className="bel-btn-ghost px-3 py-1.5 font-body text-xs font-medium text-[#E5C784] whitespace-nowrap cursor-pointer"
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={ev.hasDependencies}
+                                    title={
+                                      ev.hasDependencies
+                                        ? 'Orders or tickets already exist for this event.'
+                                        : 'Delete event'
+                                    }
+                                    onClick={() => requestDeleteEvent(ev)}
+                                    className="bel-btn-crimson px-3 py-1.5 font-body text-xs font-medium whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer"
+                                  >
+                                    Delete
+                                  </button>
+                                </div>
+                                {ev.hasDependencies && (
+                                  <div className="mt-1 font-body text-xs text-[#A7A095]">
+                                    Linked orders exist
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          )
+                        })
+                      )}
                     </tbody>
                   </table>
                 </div>
               </div>
             )}
 
-            {/* ── PASSES (TICKET TYPES) TAB ── */}
+            {/* ── PASSES TAB ── */}
             {tab === 'passes' && (
-              <div className="space-y-6">
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                  <div className="flex flex-wrap items-end gap-4">
-                    <div>
-                      <h2 className="font-heading text-lg font-bold uppercase tracking-wider text-[#F2E9D7]">
-                        Pass Tiers (Ticket Types)
+              <div key="passes" className="bel-panel-enter space-y-5">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="h-[2px] w-4 bg-[#8B2424]" aria-hidden="true" />
+                      <h2 className="font-heading text-2xl font-semibold leading-[1.2] tracking-[-0.01em] text-[#F2E9D7] text-balance">
+                        Pass tiers
                       </h2>
-                      <p className="font-body text-xs text-[#A7A095]">
-                        Individual ticket codes are generated automatically after payment. Manage pass tiers,
-                        pricing, capacity, and sale windows here.
-                      </p>
                     </div>
-                    <div>
-                      <label className="block font-heading text-[10px] uppercase tracking-wider text-[#A7A095]">
-                        Filter by Event
-                      </label>
-                      <select
-                        value={passFilterEventId}
-                        onChange={(e) => {
-                          const next = e.target.value
-                          setPassFilterEventId(next)
-                          void loadPasses(next)
-                        }}
-                        className="mt-1 border border-[#C5A15A]/35 bg-[#0B0B0A] px-3 py-1.5 text-xs text-[#F2E9D7]"
-                      >
-                        <option value="">All Events</option>
-                        {events.map((ev) => (
-                          <option key={ev.id} value={ev.id}>
-                            S{ev.season} · {ev.title}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    <p className="mt-1 max-w-[65ch] font-body text-sm leading-[1.5] text-[#A7A095] text-pretty">
+                      Ticket codes generate automatically after payment confirmation. Manage pricing, capacity, and sale windows here.
+                    </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={openAddPassForm}
-                    className="bg-[#C5A15A] px-4 py-2 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#0B0B0A] hover:bg-[#F2E9D7] transition-colors cursor-pointer"
-                  >
-                    + Add Pass Tier
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <select
+                      aria-label="Filter pass tiers by event"
+                      value={passFilterEventId}
+                      onChange={(e) => {
+                        const next = e.target.value
+                        setPassFilterEventId(next)
+                        void loadPasses(next)
+                      }}
+                      className="border border-[#C5A15A]/30 bg-[#0E0C0B]/90 px-3 py-2 font-body text-base sm:text-sm text-[#F2E9D7] focus:border-[#C5A15A] focus:outline-none"
+                    >
+                      <option value="">All events</option>
+                      {events.map((ev) => (
+                        <option key={ev.id} value={ev.id}>
+                          {ev.title}
+                        </option>
+                      ))}
+                    </select>
+                    <button type="button" onClick={openAddPassForm} className={primaryBtnClass}>
+                      + Add tier
+                    </button>
+                  </div>
                 </div>
 
                 {showPassForm && (
                   <form
                     onSubmit={(e) => void handleSavePass(e)}
-                    className="border-2 border-[#C5A15A]/50 bg-[#191816] p-5 space-y-4"
+                    className="bel-frame bel-panel-enter p-5 sm:p-6 space-y-5"
                   >
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-heading text-sm font-bold uppercase tracking-[0.2em] text-[#C5A15A]">
-                        {editingPassId ? 'Edit Pass Tier' : 'New Pass Tier'}
+                    <div className="flex items-center justify-between gap-4 border-b border-[#C5A15A]/20 pb-3">
+                      <h3 className="font-heading text-lg font-semibold leading-[1.25] text-[#E5C784]">
+                        {editingPassId ? 'Edit pass tier' : 'New pass tier'}
                       </h3>
                       <button
                         type="button"
                         onClick={() => setShowPassForm(false)}
-                        className="font-mono text-xs uppercase text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                        className="font-body text-sm text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
                       >
                         Cancel
                       </button>
                     </div>
 
                     {editingPassId && (
-                      <p className="font-body text-xs text-[#A7A095]">
-                        Price edits apply to future checkouts only. Previously paid orders always retain
-                        their historical purchase price.
+                      <p className="max-w-[65ch] font-body text-sm leading-[1.5] text-[#A7A095] text-pretty">
+                        Price edits apply to future checkouts only. Previously paid orders keep their original purchase price.
                       </p>
                     )}
 
@@ -1691,13 +2339,13 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                             <option value="">Select an event…</option>
                             {events.map((ev) => (
                               <option key={ev.id} value={ev.id}>
-                                S{ev.season} · {ev.title} ({ev.status})
+                                {ev.title} ({formatStatusLabel(ev.status)})
                               </option>
                             ))}
                           </select>
                         </Field>
                       )}
-                      <Field label="Pass Tier Name *">
+                      <Field label="Pass tier name *">
                         <input
                           required
                           value={passForm.name}
@@ -1706,28 +2354,28 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                           className={inputClass}
                         />
                       </Field>
-                      <Field label="Selling Price (₹ INR) *">
+                      <Field label="Selling price (₹ INR) *">
                         <input
                           required
                           inputMode="decimal"
                           value={passForm.priceRupees}
                           onChange={(e) => setPassForm({ ...passForm, priceRupees: e.target.value })}
                           placeholder="499"
-                          className={inputClass}
+                          className={inputClass + ' tabular-nums'}
                         />
                       </Field>
-                      <Field label="Original / MRP Price (₹, optional)">
+                      <Field label="Original / MRP price (₹, optional)">
                         <input
                           inputMode="decimal"
                           value={passForm.originalPriceRupees}
                           onChange={(e) =>
                             setPassForm({ ...passForm, originalPriceRupees: e.target.value })
                           }
-                          placeholder="799"
-                          className={inputClass}
+                          placeholder="999"
+                          className={inputClass + ' tabular-nums'}
                         />
                       </Field>
-                      <Field label="Total Capacity *">
+                      <Field label="Total capacity *">
                         <input
                           required
                           type="number"
@@ -1735,10 +2383,10 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                           value={passForm.capacity}
                           onChange={(e) => setPassForm({ ...passForm, capacity: e.target.value })}
                           placeholder="500"
-                          className={inputClass}
+                          className={inputClass + ' tabular-nums'}
                         />
                       </Field>
-                      <Field label="Sale Starts (optional)">
+                      <Field label="Sale starts (optional)">
                         <input
                           type="datetime-local"
                           value={passForm.saleStart}
@@ -1746,7 +2394,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                           className={inputClass}
                         />
                       </Field>
-                      <Field label="Sale Ends (optional)">
+                      <Field label="Sale ends (optional)">
                         <input
                           type="datetime-local"
                           value={passForm.saleEnd}
@@ -1754,7 +2402,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                           className={inputClass}
                         />
                       </Field>
-                      <div className="flex items-center gap-2 pt-5">
+                      <div className="flex items-center gap-2.5 pt-6">
                         <input
                           id="pass-active-toggle"
                           type="checkbox"
@@ -1764,115 +2412,139 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                         />
                         <label
                           htmlFor="pass-active-toggle"
-                          className="font-heading text-xs uppercase tracking-wider text-[#F2E9D7]"
+                          className="font-body text-sm text-[#F2E9D7] cursor-pointer"
                         >
                           Active (visible &amp; bookable)
                         </label>
                       </div>
                     </div>
 
-                    <div className="flex justify-end gap-3 pt-2">
+                    <div className="flex justify-end gap-2.5 border-t border-[#C5A15A]/15 pt-4">
                       <button
                         type="button"
                         onClick={() => setShowPassForm(false)}
-                        className="border border-white/20 px-4 py-2 font-heading text-xs font-bold uppercase tracking-wider text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                        className={secondaryBtnClass}
                       >
                         Cancel
                       </button>
-                      <button
-                        type="submit"
-                        disabled={savingPass}
-                        className="bg-[#C5A15A] px-5 py-2 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#0B0B0A] hover:bg-[#F2E9D7] disabled:opacity-50 cursor-pointer"
-                      >
-                        {savingPass ? 'Saving…' : editingPassId ? 'Save Tier' : 'Create Tier'}
+                      <button type="submit" disabled={savingPass} className={primaryBtnClass}>
+                        {savingPass ? 'Saving…' : editingPassId ? 'Save tier' : 'Create tier'}
                       </button>
                     </div>
                   </form>
                 )}
 
-                <div className="overflow-x-auto border border-[#C5A15A]/25 bg-[#191816]">
-                  <table className="w-full text-left text-xs">
+                <div className="bel-frame overflow-x-auto">
+                  <table className="w-full text-left text-sm">
                     <thead>
-                      <tr className="border-b border-[#C5A15A]/20 font-heading uppercase tracking-wider text-[#C5A15A]">
-                        <th className="p-3">Event &amp; Tier</th>
-                        <th className="p-3">Price</th>
-                        <th className="p-3">Inventory</th>
-                        <th className="p-3">Sale Window</th>
-                        <th className="p-3">Active</th>
-                        <th className="p-3 text-right">Actions</th>
+                      <tr className="border-b border-[#C5A15A]/22 bg-[#0B0A09]/70 text-xs font-medium uppercase tracking-[0.06em] text-[#C5A15A]">
+                        <th className="px-4 py-3.5">Event &amp; tier</th>
+                        <th className="px-4 py-3.5 text-right">Price</th>
+                        <th className="px-4 py-3.5">Inventory</th>
+                        <th className="px-4 py-3.5">Sale window</th>
+                        <th className="px-4 py-3.5">Status</th>
+                        <th className="px-4 py-3.5 text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-white/10">
-                      {passes.map((tier) => (
-                        <tr key={tier.id} className="hover:bg-white/[0.02]">
-                          <td className="p-3">
-                            <div className="font-heading font-bold text-[#F2E9D7]">{tier.name}</div>
-                            <div className="font-body text-[11px] text-[#A7A095]">
-                              {tier.eventTitle ?? tier.eventId}
-                            </div>
-                          </td>
-                          <td className="p-3 font-mono">
-                            <div className="font-bold text-[#C5A15A]">
-                              {formatPaise(tier.pricePaise)}
-                            </div>
-                            {tier.originalPricePaise != null && (
-                              <div className="text-[11px] text-[#A7A095] line-through">
-                                {formatPaise(tier.originalPricePaise)}
-                              </div>
-                            )}
-                          </td>
-                          <td className="p-3 font-mono">
-                            <div className="text-[#F2E9D7]">{tier.remaining} left</div>
-                            <div className="text-[11px] text-[#A7A095]">
-                              {tier.sold} sold · {tier.held} held / {tier.capacity}
-                            </div>
-                          </td>
-                          <td className="p-3 font-mono text-[11px] text-[#A7A095]">
-                            <div>Start: {formatDateTime(tier.saleStart)}</div>
-                            <div>End: {formatDateTime(tier.saleEnd)}</div>
-                          </td>
-                          <td className="p-3">
-                            <span
-                              className={`border px-2 py-0.5 font-mono text-[10px] uppercase ${
-                                tier.active
-                                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                                  : 'border-white/20 bg-white/5 text-[#A7A095]'
-                              }`}
-                            >
-                              {tier.active ? 'Active' : 'Off'}
-                            </span>
-                          </td>
-                          <td className="p-3 text-right">
-                            <div className="inline-flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => openEditPassForm(tier)}
-                                className="border border-[#C5A15A]/40 px-2.5 py-1 font-heading text-[11px] uppercase tracking-wider text-[#C5A15A] hover:bg-[#C5A15A] hover:text-[#0B0B0A] cursor-pointer"
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                disabled={Boolean(tier.hasDependencies)}
-                                title={
-                                  tier.hasDependencies
-                                    ? 'Cannot delete: orders or tickets already reference this tier.'
-                                    : 'Delete pass tier'
-                                }
-                                onClick={() => requestDeletePass(tier)}
-                                className="border border-red-500/40 px-2.5 py-1 font-heading text-[11px] uppercase tracking-wider text-red-300 hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-                              >
-                                Delete
-                              </button>
-                            </div>
-                            {tier.hasDependencies && (
-                              <div className="mt-1 font-body text-[10px] text-[#A7A095]">
-                                Has orders/tickets
-                              </div>
-                            )}
+                    <tbody className="divide-y divide-white/[0.07]">
+                      {passes.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-4 py-10 text-center font-body text-sm text-[#A7A095]">
+                            No pass tiers found for this filter.
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        passes.map((tier) => {
+                          const soldPct = fillPercent(tier.sold, tier.capacity)
+                          const heldPct = fillPercent(tier.held, tier.capacity)
+                          return (
+                            <tr key={tier.id} className="bel-row">
+                              <td className="px-4 py-4 align-middle">
+                                <div className="font-heading text-base font-medium leading-[1.25] text-[#F2E9D7]">
+                                  {tier.name}
+                                </div>
+                                <div className="mt-0.5 font-body text-xs text-[#A7A095]">
+                                  {tier.eventTitle ?? tier.eventId}
+                                </div>
+                              </td>
+                              <td className="px-4 py-4 align-middle text-right bel-num whitespace-nowrap">
+                                <div className="text-sm font-semibold text-[#E5C784]">
+                                  {formatPaise(tier.pricePaise)}
+                                </div>
+                                {tier.originalPricePaise != null && (
+                                  <div className="text-xs text-[#A7A095] line-through">
+                                    {formatPaise(tier.originalPricePaise)}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-4 py-4 align-middle min-w-[190px]">
+                                <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
+                                  <span className="font-medium text-[#F2E9D7]">
+                                    {tier.remaining} left
+                                  </span>
+                                  <span className="text-[#A7A095]">
+                                    {tier.sold} sold · {tier.held} held / {tier.capacity}
+                                  </span>
+                                </div>
+                                <div className="mt-1.5 h-1.5 w-full overflow-hidden bg-white/[0.08] flex">
+                                  <div
+                                    className="h-full bg-gradient-to-r from-[#8C6B37] to-[#E5C784] transition-all duration-500"
+                                    style={{ width: `${soldPct}%` }}
+                                  />
+                                  <div
+                                    className="h-full bg-[#C93B3B] transition-all duration-500"
+                                    style={{ width: `${heldPct}%` }}
+                                  />
+                                </div>
+                              </td>
+                              <td className="px-4 py-4 align-middle font-body text-xs leading-[1.45] text-[#A7A095] whitespace-nowrap tabular-nums">
+                                <div>Start: {formatDateTime(tier.saleStart)}</div>
+                                <div>End: {formatDateTime(tier.saleEnd)}</div>
+                              </td>
+                              <td className="px-4 py-4 align-middle">
+                                <span
+                                  className={`inline-flex items-center border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${
+                                    tier.active
+                                      ? statusBadgeClass('valid')
+                                      : statusBadgeClass('closed')
+                                  }`}
+                                >
+                                  {tier.active ? 'Active' : 'Off'}
+                                </span>
+                              </td>
+                              <td className="px-4 py-4 align-middle text-right">
+                                <div className="inline-flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditPassForm(tier)}
+                                    className="bel-btn-ghost px-3 py-1.5 font-body text-xs font-medium text-[#E5C784] whitespace-nowrap cursor-pointer"
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(tier.hasDependencies)}
+                                    title={
+                                      tier.hasDependencies
+                                        ? 'Orders or tickets already reference this tier.'
+                                        : 'Delete pass tier'
+                                    }
+                                    onClick={() => requestDeletePass(tier)}
+                                    className="bel-btn-crimson px-3 py-1.5 font-body text-xs font-medium whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer"
+                                  >
+                                    Delete
+                                  </button>
+                                </div>
+                                {tier.hasDependencies && (
+                                  <div className="mt-1 font-body text-xs text-[#A7A095]">
+                                    Linked orders exist
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          )
+                        })
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -1881,54 +2553,71 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
 
             {/* ── ORDERS TAB ── */}
             {tab === 'orders' && (
-              <div className="space-y-5">
+              <div key="orders" className="bel-panel-enter space-y-5">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="h-[2px] w-4 bg-[#8B2424]" aria-hidden="true" />
+                    <h2 className="font-heading text-2xl font-semibold leading-[1.2] tracking-[-0.01em] text-[#F2E9D7]">
+                      Orders
+                    </h2>
+                  </div>
+                  <p className="mt-1 max-w-[65ch] font-body text-sm leading-[1.5] text-[#A7A095] text-pretty">
+                    Search by buyer phone, email, order ID, or status. Click Inspect to resend passes or review refunds.
+                  </p>
+                </div>
+
                 <form
                   onSubmit={(e) => {
                     e.preventDefault()
                     void loadOrders(orderFilters)
                   }}
-                  className="grid grid-cols-1 gap-3 border border-[#C5A15A]/25 bg-[#191816] p-4 sm:grid-cols-2 lg:grid-cols-6"
+                  className="bel-frame grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6 lg:items-end"
                 >
-                  <input
-                    value={orderFilters.phone}
-                    onChange={(e) => setOrderFilters({ ...orderFilters, phone: e.target.value })}
-                    placeholder="Phone number"
-                    className={inputClass}
-                  />
-                  <input
-                    value={orderFilters.email}
-                    onChange={(e) => setOrderFilters({ ...orderFilters, email: e.target.value })}
-                    placeholder="Buyer email"
-                    className={inputClass}
-                  />
-                  <input
-                    value={orderFilters.orderId}
-                    onChange={(e) => setOrderFilters({ ...orderFilters, orderId: e.target.value })}
-                    placeholder="Order ID"
-                    className={inputClass}
-                  />
-                  <select
-                    value={orderFilters.status}
-                    onChange={(e) =>
-                      setOrderFilters({
-                        ...orderFilters,
-                        status: e.target.value as OrderStatusKind | '',
-                      })
-                    }
-                    className={inputClass}
-                  >
-                    <option value="">All Statuses</option>
-                    <option value="refund_pending">refund_pending</option>
-                    <option value="paid">paid</option>
-                    <option value="held">held</option>
-                    <option value="expired">expired</option>
-                    <option value="failed">failed</option>
-                    <option value="refunded">refunded</option>
-                  </select>
-                  <button
-                    type="submit"
-                    className="bg-[#C5A15A] px-4 py-2 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#0B0B0A] hover:bg-[#F2E9D7] cursor-pointer"
-                  >
+                  <Field label="Phone">
+                    <input
+                      value={orderFilters.phone}
+                      onChange={(e) => setOrderFilters({ ...orderFilters, phone: e.target.value })}
+                      placeholder="10-digit mobile"
+                      className={inputClass + ' tabular-nums'}
+                    />
+                  </Field>
+                  <Field label="Email">
+                    <input
+                      value={orderFilters.email}
+                      onChange={(e) => setOrderFilters({ ...orderFilters, email: e.target.value })}
+                      placeholder="buyer@example.com"
+                      className={inputClass}
+                    />
+                  </Field>
+                  <Field label="Order ID">
+                    <input
+                      value={orderFilters.orderId}
+                      onChange={(e) => setOrderFilters({ ...orderFilters, orderId: e.target.value })}
+                      placeholder="UUID or prefix"
+                      className={inputClass + ' font-mono'}
+                    />
+                  </Field>
+                  <Field label="Status">
+                    <select
+                      value={orderFilters.status}
+                      onChange={(e) =>
+                        setOrderFilters({
+                          ...orderFilters,
+                          status: e.target.value as OrderStatusKind | '',
+                        })
+                      }
+                      className={inputClass}
+                    >
+                      <option value="">All statuses</option>
+                      <option value="refund_pending">Refund pending</option>
+                      <option value="paid">Paid</option>
+                      <option value="held">On hold</option>
+                      <option value="expired">Expired</option>
+                      <option value="failed">Failed</option>
+                      <option value="refunded">Refunded</option>
+                    </select>
+                  </Field>
+                  <button type="submit" className={primaryBtnClass + ' h-[38px]'}>
                     Search
                   </button>
                   <button
@@ -1938,78 +2627,83 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                       setOrderFilters(empty)
                       void loadOrders(empty)
                     }}
-                    className="border border-white/20 px-4 py-2 font-heading text-xs font-bold uppercase tracking-wider text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                    className={secondaryBtnClass + ' h-[38px]'}
                   >
                     Reset
                   </button>
                 </form>
 
-                <div className="overflow-x-auto border border-[#C5A15A]/25 bg-[#191816]">
-                  <table className="w-full text-left text-xs">
+                <div className="bel-frame overflow-x-auto">
+                  <table className="w-full text-left text-sm">
                     <thead>
-                      <tr className="border-b border-[#C5A15A]/20 font-heading uppercase tracking-wider text-[#C5A15A]">
-                        <th className="p-3">Order</th>
-                        <th className="p-3">Buyer</th>
-                        <th className="p-3">Amount</th>
-                        <th className="p-3">Status</th>
-                        <th className="p-3">Tickets</th>
-                        <th className="p-3">Email</th>
-                        <th className="p-3 text-right">Details</th>
+                      <tr className="border-b border-[#C5A15A]/22 bg-[#0B0A09]/70 text-xs font-medium uppercase tracking-[0.06em] text-[#C5A15A]">
+                        <th className="px-4 py-3.5">Order</th>
+                        <th className="px-4 py-3.5">Buyer</th>
+                        <th className="px-4 py-3.5 text-right">Amount</th>
+                        <th className="px-4 py-3.5">Status</th>
+                        <th className="px-4 py-3.5 text-right">Passes</th>
+                        <th className="px-4 py-3.5">Email</th>
+                        <th className="px-4 py-3.5 text-right">Action</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-white/10">
+                    <tbody className="divide-y divide-white/[0.07]">
                       {orders.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="p-6 text-center text-[#A7A095]">
-                            No orders match the current filter.
+                          <td colSpan={7} className="px-4 py-10 text-center font-body text-sm text-[#A7A095]">
+                            No orders yet matching this filter.
                           </td>
                         </tr>
                       ) : (
                         orders.map((ord) => (
-                          <tr key={ord.id} className="hover:bg-white/[0.02]">
-                            <td className="p-3 font-mono">
-                              <div className="text-[#F2E9D7]">{ord.id.slice(0, 8)}</div>
-                              <div className="text-[10px] text-[#A7A095]">
+                          <tr key={ord.id} className="bel-row">
+                            <td className="px-4 py-3.5 align-middle">
+                              <div className="font-mono text-xs font-medium text-[#F2E9D7] tabular-nums">
+                                {ord.id.slice(0, 8)}
+                              </div>
+                              <div className="mt-0.5 font-body text-xs text-[#A7A095] whitespace-nowrap tabular-nums">
                                 {formatDateTime(ord.createdAt)}
                               </div>
                             </td>
-                            <td className="p-3">
-                              <div className="font-body font-semibold text-[#F2E9D7]">
+                            <td className="px-4 py-3.5 align-middle">
+                              <div className="font-body font-medium text-[#F2E9D7]">
                                 {ord.buyerName}
                               </div>
-                              <div className="font-mono text-[11px] text-[#A7A095]">
-                                {ord.buyerPhone} · {ord.buyerEmail}
+                              <div className="mt-0.5 font-body text-xs text-[#A7A095]">
+                                <bdi className="tabular-nums">{ord.buyerPhone}</bdi> ·{' '}
+                                <bdi className="break-all">{ord.buyerEmail}</bdi>
                               </div>
                             </td>
-                            <td className="p-3 font-mono font-bold text-[#C5A15A]">
+                            <td className="px-4 py-3.5 align-middle text-right bel-num text-sm font-semibold text-[#E5C784] whitespace-nowrap">
                               {formatPaise(ord.amountPaise)}
                             </td>
-                            <td className="p-3">
+                            <td className="px-4 py-3.5 align-middle">
                               <span
-                                className={`border px-2 py-0.5 font-mono text-[10px] uppercase ${statusBadgeClass(ord.status)}`}
+                                className={`inline-flex items-center border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${statusBadgeClass(ord.status)}`}
                               >
-                                {ord.status}
+                                {formatStatusLabel(ord.status)}
                               </span>
                             </td>
-                            <td className="p-3 font-mono text-[#F2E9D7]">{ord.ticketCount}</td>
-                            <td className="p-3">
+                            <td className="px-4 py-3.5 align-middle text-right bel-num text-xs text-[#F2E9D7]">
+                              {ord.ticketCount}
+                            </td>
+                            <td className="px-4 py-3.5 align-middle">
                               {ord.emailDelivery ? (
                                 <span
-                                  className={`border px-2 py-0.5 font-mono text-[10px] uppercase ${statusBadgeClass(ord.emailDelivery.status)}`}
+                                  className={`inline-flex items-center border px-2 py-0.5 text-xs font-medium whitespace-nowrap tabular-nums ${statusBadgeClass(ord.emailDelivery.status)}`}
                                 >
-                                  {ord.emailDelivery.status} ({ord.emailDelivery.attempts})
+                                  {formatStatusLabel(ord.emailDelivery.status)} ({ord.emailDelivery.attempts})
                                 </span>
                               ) : (
-                                <span className="font-mono text-[10px] uppercase text-[#A7A095]">
+                                <span className="font-body text-xs text-[#A7A095] whitespace-nowrap">
                                   Not sent
                                 </span>
                               )}
                             </td>
-                            <td className="p-3 text-right">
+                            <td className="px-4 py-3.5 align-middle text-right">
                               <button
                                 type="button"
                                 onClick={() => void openOrderDetail(ord.id)}
-                                className="border border-[#C5A15A]/45 px-3 py-1 font-heading text-[11px] font-bold uppercase tracking-wider text-[#C5A15A] hover:bg-[#C5A15A] hover:text-[#0B0B0A] cursor-pointer"
+                                className="bel-btn-ghost px-3 py-1.5 font-body text-xs font-medium text-[#E5C784] whitespace-nowrap cursor-pointer"
                               >
                                 Inspect
                               </button>
@@ -2025,59 +2719,58 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
 
             {/* ── AUDIT LOG TAB ── */}
             {tab === 'audit' && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-heading text-lg font-bold uppercase tracking-wider text-[#F2E9D7]">
-                    Audit Trail (Newest First)
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => void loadAudit()}
-                    className="font-heading text-xs uppercase tracking-wider text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
-                  >
-                    Refresh
-                  </button>
+              <div key="audit" className="bel-panel-enter space-y-5">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="h-[2px] w-4 bg-[#8B2424]" aria-hidden="true" />
+                    <h2 className="font-heading text-2xl font-semibold leading-[1.2] tracking-[-0.01em] text-[#F2E9D7]">
+                      Audit log
+                    </h2>
+                  </div>
+                  <p className="mt-1 font-body text-sm text-[#A7A095]">
+                    Newest 100 staff actions recorded across scans, events, passes, refunds, and accounts.
+                  </p>
                 </div>
 
-                <div className="overflow-x-auto border border-[#C5A15A]/25 bg-[#191816]">
-                  <table className="w-full text-left text-xs">
+                <div className="bel-frame overflow-x-auto">
+                  <table className="w-full text-left text-sm">
                     <thead>
-                      <tr className="border-b border-[#C5A15A]/20 font-heading uppercase tracking-wider text-[#C5A15A]">
-                        <th className="p-3">When (IST)</th>
-                        <th className="p-3">Staff</th>
-                        <th className="p-3">Action</th>
-                        <th className="p-3">Target</th>
-                        <th className="p-3">Details</th>
-                        <th className="p-3">IP</th>
+                      <tr className="border-b border-[#C5A15A]/22 bg-[#0B0A09]/70 text-xs font-medium uppercase tracking-[0.06em] text-[#C5A15A]">
+                        <th className="px-4 py-3.5">When (IST)</th>
+                        <th className="px-4 py-3.5">Staff</th>
+                        <th className="px-4 py-3.5">Action</th>
+                        <th className="px-4 py-3.5">Target</th>
+                        <th className="px-4 py-3.5">Details</th>
+                        <th className="px-4 py-3.5">IP</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-white/10">
+                    <tbody className="divide-y divide-white/[0.07]">
                       {auditRows.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="p-6 text-center text-[#A7A095]">
+                          <td colSpan={6} className="px-4 py-10 text-center font-body text-sm text-[#A7A095]">
                             No audit entries recorded yet.
                           </td>
                         </tr>
                       ) : (
                         auditRows.map((entry) => (
-                          <tr key={entry.id}>
-                            <td className="p-3 font-mono text-[11px] text-[#A7A095] whitespace-nowrap">
+                          <tr key={entry.id} className="bel-row">
+                            <td className="px-4 py-3.5 font-body text-xs text-[#A7A095] whitespace-nowrap tabular-nums">
                               {formatDateTime(entry.at)}
                             </td>
-                            <td className="p-3 font-mono text-[#F2E9D7]">
-                              {entry.actorUsername ?? entry.actor.slice(0, 8)}
+                            <td className="px-4 py-3.5 font-mono text-xs text-[#F2E9D7] whitespace-nowrap">
+                              <bdi>{entry.actorUsername ?? entry.actor.slice(0, 8)}</bdi>
                             </td>
-                            <td className="p-3 font-mono font-bold text-[#C5A15A]">
+                            <td className="px-4 py-3.5 font-mono text-xs font-medium text-[#E5C784] whitespace-nowrap">
                               {entry.action}
                             </td>
-                            <td className="p-3 font-mono text-[11px] text-[#F2E9D7]">
+                            <td className="px-4 py-3.5 font-mono text-xs text-[#F2E9D7] whitespace-nowrap">
                               {entry.entity ?? '—'}
                               {entry.entityId ? `:${entry.entityId.slice(0, 8)}` : ''}
                             </td>
-                            <td className="p-3 font-mono text-[11px] text-[#A7A095] max-w-md break-all">
+                            <td className="px-4 py-3.5 font-mono text-xs text-[#A7A095] max-w-md break-words">
                               {entry.meta ? JSON.stringify(entry.meta) : '—'}
                             </td>
-                            <td className="p-3 font-mono text-[11px] text-[#A7A095]">
+                            <td className="px-4 py-3.5 font-mono text-xs text-[#A7A095] whitespace-nowrap tabular-nums">
                               {entry.ip ?? '—'}
                             </td>
                           </tr>
@@ -2091,47 +2784,41 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
 
             {/* ── STAFF TAB ── */}
             {tab === 'staff' && (
-              <div className="space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+              <div key="staff" className="bel-panel-enter space-y-5">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
                   <div>
-                    <h2 className="font-heading text-lg font-bold uppercase tracking-wider text-[#F2E9D7]">
-                      Staff Accounts
-                    </h2>
-                    <p className="font-body text-xs text-[#A7A095]">
+                    <div className="flex items-center gap-2">
+                      <span className="h-[2px] w-4 bg-[#8B2424]" aria-hidden="true" />
+                      <h2 className="font-heading text-2xl font-semibold leading-[1.2] tracking-[-0.01em] text-[#F2E9D7]">
+                        Staff accounts
+                      </h2>
+                    </div>
+                    <p className="mt-1 font-body text-sm text-[#A7A095] tabular-nums">
                       {staffList.length} total ·{' '}
                       {staffList.filter((s) => s.role === 'admin' && s.active).length} active admins ·{' '}
                       {staffList.filter((s) => s.role === 'scanner' && s.active).length} active scanners
                     </p>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => void loadStaff()}
-                      className="font-heading text-xs uppercase tracking-wider text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
-                    >
-                      Refresh
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStaffForm({ username: '', email: '', password: '', role: 'scanner', active: true })
-                        setShowAddStaffForm((prev) => !prev)
-                      }}
-                      className="bg-[#C5A15A] px-4 py-2 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#0B0B0A] hover:bg-[#F2E9D7] transition-colors cursor-pointer"
-                    >
-                      + Add Staff
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStaffForm({ username: '', email: '', password: '', role: 'scanner', active: true })
+                      setShowAddStaffForm((prev) => !prev)
+                    }}
+                    className={primaryBtnClass + ' self-start sm:self-auto'}
+                  >
+                    + Add staff
+                  </button>
                 </div>
 
                 {showAddStaffForm && (
                   <form
                     onSubmit={(e) => void handleCreateStaff(e)}
-                    className="border-2 border-[#C5A15A]/50 bg-[#191816] p-5 space-y-4"
+                    className="bel-frame bel-panel-enter p-5 sm:p-6 space-y-5"
                   >
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-heading text-sm font-bold uppercase tracking-[0.2em] text-[#C5A15A]">
-                        New Staff Account
+                    <div className="flex items-center justify-between gap-4 border-b border-[#C5A15A]/20 pb-3">
+                      <h3 className="font-heading text-lg font-semibold leading-[1.25] text-[#E5C784]">
+                        New staff account
                       </h3>
                       <button
                         type="button"
@@ -2139,7 +2826,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                           setShowAddStaffForm(false)
                           setStaffForm((prev) => ({ ...prev, password: '' }))
                         }}
-                        className="font-mono text-xs uppercase text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                        className="font-body text-sm text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -2158,7 +2845,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                           className={inputClass}
                         />
                       </Field>
-                      <Field label="Recovery Email (optional)">
+                      <Field label="Recovery email (optional)">
                         <input
                           type="email"
                           maxLength={160}
@@ -2188,39 +2875,35 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                           onChange={(e) => setStaffForm({ ...staffForm, role: e.target.value as StaffRole })}
                           className={inputClass}
                         >
-                          <option value="scanner">scanner (Gate Scanner only)</option>
-                          <option value="admin">admin (Full Dashboard)</option>
+                          <option value="scanner">Scanner (gate only)</option>
+                          <option value="admin">Administrator (full access)</option>
                         </select>
                       </Field>
                     </div>
 
-                    <label className="inline-flex items-center gap-2 font-body text-xs text-[#F2E9D7] cursor-pointer">
+                    <label className="inline-flex items-center gap-2.5 font-body text-sm text-[#F2E9D7] cursor-pointer">
                       <input
                         type="checkbox"
                         checked={staffForm.active}
                         onChange={(e) => setStaffForm({ ...staffForm, active: e.target.checked })}
-                        className="accent-[#C5A15A]"
+                        className="h-4 w-4 accent-[#C5A15A]"
                       />
                       Active immediately
                     </label>
 
-                    <div className="flex justify-end gap-3 pt-2">
+                    <div className="flex justify-end gap-2.5 border-t border-[#C5A15A]/15 pt-4">
                       <button
                         type="button"
                         onClick={() => {
                           setShowAddStaffForm(false)
                           setStaffForm((prev) => ({ ...prev, password: '' }))
                         }}
-                        className="border border-white/20 px-4 py-2 font-heading text-xs font-bold uppercase tracking-wider text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                        className={secondaryBtnClass}
                       >
                         Cancel
                       </button>
-                      <button
-                        type="submit"
-                        disabled={savingStaff}
-                        className="bg-[#C5A15A] px-5 py-2 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#0B0B0A] hover:bg-[#F2E9D7] disabled:opacity-50 cursor-pointer"
-                      >
-                        {savingStaff ? 'Creating…' : 'Create Staff'}
+                      <button type="submit" disabled={savingStaff} className={primaryBtnClass}>
+                        {savingStaff ? 'Creating…' : 'Create staff'}
                       </button>
                     </div>
                   </form>
@@ -2229,16 +2912,16 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                 {passwordTarget && (
                   <form
                     onSubmit={(e) => void handleSavePassword(e)}
-                    className="border-2 border-[#C5A15A]/50 bg-[#191816] p-5 space-y-4"
+                    className="bel-frame bel-panel-enter p-5 sm:p-6 space-y-4"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-start justify-between gap-4 border-b border-[#C5A15A]/20 pb-3">
                       <div>
-                        <h3 className="font-heading text-sm font-bold uppercase tracking-[0.2em] text-[#C5A15A]">
-                          Change Password · {passwordTarget.username}
+                        <h3 className="font-heading text-lg font-semibold leading-[1.25] text-[#E5C784]">
+                          Change password · {passwordTarget.username}
                         </h3>
-                        <p className="mt-1 font-body text-xs text-[#A7A095]">
-                          Saving signs out all active sessions for this user
-                          {passwordTarget.id === user.id ? ' (including your current session)' : ''}.
+                        <p className="mt-1 font-body text-sm text-[#A7A095] text-pretty">
+                          Saving signs out all active sessions for this account
+                          {passwordTarget.id === user.id ? ' (including yours)' : ''}.
                         </p>
                       </div>
                       <button
@@ -2247,14 +2930,14 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                           setPasswordTarget(null)
                           setNewPasswordDraft('')
                         }}
-                        className="font-mono text-xs uppercase text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                        className="font-body text-sm text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
                       >
                         Cancel
                       </button>
                     </div>
 
                     <div className="max-w-md">
-                      <Field label="New Password (min 12 chars)">
+                      <Field label="New password (min 12 chars)">
                         <input
                           required
                           type="password"
@@ -2269,23 +2952,19 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                       </Field>
                     </div>
 
-                    <div className="flex justify-end gap-3">
+                    <div className="flex justify-end gap-2.5 border-t border-[#C5A15A]/15 pt-4">
                       <button
                         type="button"
                         onClick={() => {
                           setPasswordTarget(null)
                           setNewPasswordDraft('')
                         }}
-                        className="border border-white/20 px-4 py-2 font-heading text-xs font-bold uppercase tracking-wider text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                        className={secondaryBtnClass}
                       >
                         Cancel
                       </button>
-                      <button
-                        type="submit"
-                        disabled={savingPassword}
-                        className="bg-[#C5A15A] px-5 py-2 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#0B0B0A] hover:bg-[#F2E9D7] disabled:opacity-50 cursor-pointer"
-                      >
-                        {savingPassword ? 'Saving…' : 'Save Password'}
+                      <button type="submit" disabled={savingPassword} className={primaryBtnClass}>
+                        {savingPassword ? 'Saving…' : 'Save password'}
                       </button>
                     </div>
                   </form>
@@ -2294,14 +2973,14 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                 {emailTarget && (
                   <form
                     onSubmit={(e) => void handleSaveEmail(e)}
-                    className="border-2 border-[#C5A15A]/50 bg-[#191816] p-5 space-y-4"
+                    className="bel-frame bel-panel-enter p-5 sm:p-6 space-y-4"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-start justify-between gap-4 border-b border-[#C5A15A]/20 pb-3">
                       <div>
-                        <h3 className="font-heading text-sm font-bold uppercase tracking-[0.2em] text-[#C5A15A]">
-                          Edit Recovery Email · {emailTarget.username}
+                        <h3 className="font-heading text-lg font-semibold leading-[1.25] text-[#E5C784]">
+                          Recovery email · {emailTarget.username}
                         </h3>
-                        <p className="mt-1 font-body text-xs text-[#A7A095]">
+                        <p className="mt-1 font-body text-sm text-[#A7A095] text-pretty">
                           Used for Forgot Password reset links. Leave blank to clear.
                         </p>
                       </div>
@@ -2311,14 +2990,14 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                           setEmailTarget(null)
                           setEmailDraft('')
                         }}
-                        className="font-mono text-xs uppercase text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                        className="font-body text-sm text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
                       >
                         Cancel
                       </button>
                     </div>
 
                     <div className="max-w-md">
-                      <Field label="Recovery Email">
+                      <Field label="Recovery email">
                         <input
                           type="email"
                           maxLength={160}
@@ -2331,45 +3010,41 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                       </Field>
                     </div>
 
-                    <div className="flex justify-end gap-3">
+                    <div className="flex justify-end gap-2.5 border-t border-[#C5A15A]/15 pt-4">
                       <button
                         type="button"
                         onClick={() => {
                           setEmailTarget(null)
                           setEmailDraft('')
                         }}
-                        className="border border-white/20 px-4 py-2 font-heading text-xs font-bold uppercase tracking-wider text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                        className={secondaryBtnClass}
                       >
                         Cancel
                       </button>
-                      <button
-                        type="submit"
-                        disabled={savingEmail}
-                        className="bg-[#C5A15A] px-5 py-2 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#0B0B0A] hover:bg-[#F2E9D7] disabled:opacity-50 cursor-pointer"
-                      >
-                        {savingEmail ? 'Saving…' : 'Save Email'}
+                      <button type="submit" disabled={savingEmail} className={primaryBtnClass}>
+                        {savingEmail ? 'Saving…' : 'Save email'}
                       </button>
                     </div>
                   </form>
                 )}
 
-                <div className="overflow-x-auto border border-[#C5A15A]/25 bg-[#191816]">
-                  <table className="w-full text-left text-xs">
+                <div className="bel-frame overflow-x-auto">
+                  <table className="w-full text-left text-sm">
                     <thead>
-                      <tr className="border-b border-[#C5A15A]/20 font-heading uppercase tracking-wider text-[#C5A15A]">
-                        <th className="p-3">Username</th>
-                        <th className="p-3">Email</th>
-                        <th className="p-3">Role</th>
-                        <th className="p-3">Status</th>
-                        <th className="p-3">Active Sessions</th>
-                        <th className="p-3">Created</th>
-                        <th className="p-3 text-right">Actions</th>
+                      <tr className="border-b border-[#C5A15A]/22 bg-[#0B0A09]/70 text-xs font-medium uppercase tracking-[0.06em] text-[#C5A15A]">
+                        <th className="px-4 py-3.5">Username</th>
+                        <th className="px-4 py-3.5">Recovery email</th>
+                        <th className="px-4 py-3.5">Role</th>
+                        <th className="px-4 py-3.5">Status</th>
+                        <th className="px-4 py-3.5 text-right">Sessions</th>
+                        <th className="px-4 py-3.5">Created</th>
+                        <th className="px-4 py-3.5 text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-white/10">
+                    <tbody className="divide-y divide-white/[0.07]">
                       {staffList.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="p-6 text-center text-[#A7A095]">
+                          <td colSpan={7} className="px-4 py-10 text-center font-body text-sm text-[#A7A095]">
                             No staff accounts found.
                           </td>
                         </tr>
@@ -2388,48 +3063,54 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                             const rowBusy = busyStaffId === member.id
 
                             return (
-                              <tr key={member.id}>
-                                <td className="p-3 font-mono font-bold text-[#F2E9D7]">
-                                  <span>{member.username}</span>
+                              <tr key={member.id} className="bel-row">
+                                <td className="px-4 py-3.5 align-middle font-body font-medium text-[#F2E9D7] whitespace-nowrap">
+                                  <bdi>{member.username}</bdi>
                                   {isSelf && (
-                                    <span className="ml-2 border border-[#C5A15A]/50 bg-[#C5A15A]/15 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#C5A15A]">
-                                      YOU
+                                    <span className="ml-2 border border-[#C5A15A]/50 bg-[#C5A15A]/15 px-1.5 py-0.5 text-[0.68rem] font-medium text-[#E5C784]">
+                                      You
                                     </span>
                                   )}
                                 </td>
-                                <td className="p-3 font-mono text-[11px] text-[#A7A095]">
-                                  {member.email || <span className="opacity-50">—</span>}
+                                <td className="px-4 py-3.5 align-middle font-body text-xs text-[#A7A095]">
+                                  {member.email ? (
+                                    <bdi className="break-all">{member.email}</bdi>
+                                  ) : (
+                                    <span className="text-[#F0C994]">Not set</span>
+                                  )}
                                 </td>
-                                <td className="p-3">
+                                <td className="px-4 py-3.5 align-middle">
                                   <select
                                     aria-label={`Role for ${member.username}`}
                                     value={member.role}
                                     disabled={isSelf || isLastActiveAdmin || rowBusy}
                                     title={lockReason}
                                     onChange={(e) => requestRoleChange(member, e.target.value as StaffRole)}
-                                    className="border border-[#C5A15A]/30 bg-[#0B0B0A] px-2.5 py-1 font-mono text-xs text-[#F2E9D7] focus:border-[#C5A15A] focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+                                    className="border border-[#C5A15A]/30 bg-[#0B0A09] px-2.5 py-1.5 font-body text-xs text-[#F2E9D7] focus:border-[#C5A15A] focus:outline-none disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
                                   >
-                                    <option value="admin">admin</option>
-                                    <option value="scanner">scanner</option>
+                                    <option value="admin">Admin</option>
+                                    <option value="scanner">Scanner</option>
                                   </select>
                                 </td>
-                                <td className="p-3">
+                                <td className="px-4 py-3.5 align-middle">
                                   <span
-                                    className={`inline-block border px-2 py-0.5 font-mono text-[10px] uppercase ${
+                                    className={`inline-flex items-center border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${
                                       member.active
-                                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                                        : 'border-red-500/40 bg-red-500/15 text-red-300'
+                                        ? statusBadgeClass('valid')
+                                        : statusBadgeClass('failed')
                                     }`}
                                   >
                                     {member.active ? 'Active' : 'Inactive'}
                                   </span>
                                 </td>
-                                <td className="p-3 font-mono text-[#A7A095]">{member.session_count}</td>
-                                <td className="p-3 font-mono text-[11px] text-[#A7A095] whitespace-nowrap">
+                                <td className="px-4 py-3.5 align-middle text-right bel-num text-xs text-[#A7A095]">
+                                  {member.session_count}
+                                </td>
+                                <td className="px-4 py-3.5 align-middle font-body text-xs text-[#A7A095] whitespace-nowrap tabular-nums">
                                   {formatDateTime(member.created_at)}
                                 </td>
-                                <td className="p-3 text-right">
-                                  <div className="inline-flex flex-wrap justify-end gap-2">
+                                <td className="px-4 py-3.5 align-middle text-right">
+                                  <div className="inline-flex flex-wrap justify-end gap-1.5">
                                     <button
                                       type="button"
                                       disabled={rowBusy}
@@ -2439,7 +3120,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                                         setPasswordTarget(null)
                                         setNewPasswordDraft('')
                                       }}
-                                      className="border border-white/25 px-2.5 py-1 font-heading text-[11px] font-bold uppercase tracking-wider text-[#F2E9D7] hover:border-[#C5A15A] hover:text-[#C5A15A] disabled:opacity-50 cursor-pointer"
+                                      className="bel-btn-ghost px-2.5 py-1 font-body text-xs font-medium text-[#F2E9D7] disabled:opacity-40 cursor-pointer"
                                     >
                                       Email
                                     </button>
@@ -2452,7 +3133,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                                         setEmailTarget(null)
                                         setEmailDraft('')
                                       }}
-                                      className="border border-[#C5A15A]/45 px-2.5 py-1 font-heading text-[11px] font-bold uppercase tracking-wider text-[#C5A15A] hover:bg-[#C5A15A] hover:text-[#0B0B0A] disabled:opacity-50 cursor-pointer"
+                                      className="bel-btn-ghost px-2.5 py-1 font-body text-xs font-medium text-[#E5C784] disabled:opacity-40 cursor-pointer"
                                     >
                                       Password
                                     </button>
@@ -2464,7 +3145,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                                       }
                                       title={member.active ? lockReason : undefined}
                                       onClick={() => requestToggleStaffActive(member)}
-                                      className="border border-white/25 px-2.5 py-1 font-heading text-[11px] font-bold uppercase tracking-wider text-[#F2E9D7] hover:border-[#C5A15A] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                                      className="bel-btn-ghost px-2.5 py-1 font-body text-xs font-medium text-[#F2E9D7] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
                                     >
                                       {member.active ? 'Deactivate' : 'Activate'}
                                     </button>
@@ -2473,7 +3154,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                                       disabled={rowBusy || isSelf || isLastActiveAdmin}
                                       title={lockReason}
                                       onClick={() => requestDeleteStaff(member)}
-                                      className="border border-red-500/45 px-2.5 py-1 font-heading text-[11px] font-bold uppercase tracking-wider text-red-300 hover:bg-red-600 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                                      className="bel-btn-crimson px-2.5 py-1 font-body text-xs font-medium disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
                                     >
                                       Delete
                                     </button>
@@ -2495,14 +3176,19 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
 
       {/* ── ORDER DETAIL DRAWER ── */}
       {selectedOrderId && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-xs">
-          <div className="h-full w-full max-w-xl overflow-y-auto border-l border-[#C5A15A]/40 bg-[#141311] p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#C5A15A]/20 pb-4">
-              <div>
-                <div className="font-heading text-xs font-bold uppercase tracking-[0.22em] text-[#C5A15A]">
-                  ORDER DETAILS
+        <div className="bel-admin-shell fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-xs">
+          <div className="bel-drawer-enter h-full w-full max-w-xl overflow-y-auto overscroll-contain border-l-2 border-l-[#C5A15A]/75 bg-gradient-to-b from-[#171311] via-[#0F0D0C] to-[#1A0D0C] p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-[#C5A15A]/22 pb-4">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="h-[2px] w-4 bg-[#8B2424]" aria-hidden="true" />
+                  <p className="font-heading text-xs font-medium uppercase tracking-[0.08em] text-[#C5A15A]">
+                    Order details
+                  </p>
                 </div>
-                <div className="mt-0.5 font-mono text-xs text-[#A7A095]">{selectedOrderId}</div>
+                <div className="mt-1 font-mono text-xs text-[#A7A095] break-all">
+                  <bdi>{selectedOrderId}</bdi>
+                </div>
               </div>
               <button
                 type="button"
@@ -2511,88 +3197,86 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                   setSelectedOrder(null)
                   setShowRefundPrompt(false)
                 }}
-                className="border border-white/20 px-3 py-1 font-heading text-xs uppercase tracking-wider text-[#F2E9D7] hover:border-[#C5A15A] cursor-pointer"
+                className={secondaryBtnClass}
               >
-                Close ✕
+                Close
               </button>
             </div>
 
             {loadingOrderDetail || !selectedOrder ? (
-              <p className="mt-8 font-mono text-xs uppercase tracking-wider text-[#A7A095]">
-                Loading order…
-              </p>
+              <p className="mt-8 font-body text-sm text-[#A7A095]">Loading order…</p>
             ) : (
               <div className="mt-5 space-y-6 text-sm">
-                {/* Summary */}
-                <div className="grid grid-cols-2 gap-3 border border-[#C5A15A]/20 bg-[#0B0B0A] p-4 text-xs">
+                <div className="bel-frame grid grid-cols-2 gap-4 p-4">
                   <div>
-                    <div className="text-[#A7A095] uppercase">Buyer</div>
-                    <div className="mt-0.5 font-semibold text-[#F2E9D7]">
+                    <div className="text-xs text-[#A7A095]">Buyer</div>
+                    <div className="mt-0.5 font-medium text-[#F2E9D7]">
                       {selectedOrder.buyerName}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[#A7A095] uppercase">Status</div>
+                    <div className="text-xs text-[#A7A095]">Status</div>
                     <div className="mt-1">
                       <span
-                        className={`border px-2 py-0.5 font-mono text-[10px] uppercase ${statusBadgeClass(selectedOrder.status)}`}
+                        className={`inline-flex items-center border px-2 py-0.5 text-xs font-medium ${statusBadgeClass(selectedOrder.status)}`}
                       >
-                        {selectedOrder.status}
+                        {formatStatusLabel(selectedOrder.status)}
                       </span>
                     </div>
                   </div>
                   <div>
-                    <div className="text-[#A7A095] uppercase">Email</div>
-                    <div className="mt-0.5 font-mono text-[#F2E9D7] break-all">
-                      {selectedOrder.buyerEmail}
+                    <div className="text-xs text-[#A7A095]">Email</div>
+                    <div className="mt-0.5 font-body text-xs text-[#F2E9D7] break-all">
+                      <bdi>{selectedOrder.buyerEmail}</bdi>
                     </div>
                   </div>
                   <div>
-                    <div className="text-[#A7A095] uppercase">Phone</div>
-                    <div className="mt-0.5 font-mono text-[#F2E9D7]">
-                      {selectedOrder.buyerPhone}
+                    <div className="text-xs text-[#A7A095]">Phone</div>
+                    <div className="mt-0.5 bel-num text-xs text-[#F2E9D7]">
+                      <bdi>{selectedOrder.buyerPhone}</bdi>
                     </div>
                   </div>
                   <div>
-                    <div className="text-[#A7A095] uppercase">Amount</div>
-                    <div className="mt-0.5 font-mono font-bold text-[#C5A15A]">
+                    <div className="text-xs text-[#A7A095]">Amount</div>
+                    <div className="mt-0.5 bel-num text-sm font-semibold text-[#E5C784]">
                       {formatPaise(selectedOrder.amountPaise)}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[#A7A095] uppercase">Razorpay Payment ID</div>
-                    <div className="mt-0.5 font-mono text-[#F2E9D7]">
+                    <div className="text-xs text-[#A7A095]">Razorpay payment ID</div>
+                    <div className="mt-0.5 font-mono text-xs text-[#F2E9D7] break-all">
                       {selectedOrder.razorpayPaymentId ?? '—'}
                     </div>
                   </div>
                 </div>
 
-                {/* Tickets */}
                 <div>
-                  <h3 className="font-heading text-xs font-bold uppercase tracking-[0.2em] text-[#C5A15A]">
-                    Issued Passes ({selectedOrder.tickets.length})
+                  <h3 className="font-heading text-sm font-semibold text-[#F2E9D7] tabular-nums">
+                    Issued passes ({selectedOrder.tickets.length})
                   </h3>
                   {selectedOrder.tickets.length === 0 ? (
-                    <p className="mt-2 font-body text-xs text-[#A7A095]">
+                    <p className="mt-2 font-body text-sm text-[#A7A095]">
                       No passes have been issued for this order.
                     </p>
                   ) : (
-                    <ul className="mt-2 space-y-2">
+                    <ul className="mt-2.5 space-y-2">
                       {selectedOrder.tickets.map((t) => (
                         <li
                           key={t.id}
-                          className="flex items-center justify-between gap-3 border border-[#C5A15A]/20 bg-[#0B0B0A] p-3 text-xs"
+                          className="bel-row flex items-center justify-between gap-3 border border-[#C5A15A]/22 bg-[#0B0A09]/85 p-3"
                         >
-                          <div>
-                            <div className="font-mono font-bold text-[#F2E9D7]">
-                              {t.code}{' '}
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-xs font-semibold text-[#F2E9D7] tabular-nums">
+                                {t.code}
+                              </span>
                               <span
-                                className={`ml-1 border px-1.5 py-0.5 text-[10px] uppercase ${statusBadgeClass(t.status)}`}
+                                className={`inline-flex items-center border px-1.5 py-0.5 text-[0.7rem] font-medium ${statusBadgeClass(t.status)}`}
                               >
-                                {t.status}
+                                {formatStatusLabel(t.status)}
                               </span>
                             </div>
-                            <div className="text-[#A7A095]">
+                            <div className="mt-1 font-body text-xs text-[#A7A095] truncate">
                               {t.eventTitle} · {t.ticketTypeName}
                             </div>
                           </div>
@@ -2600,9 +3284,9 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                             href={`#/t/${encodeURIComponent(t.code)}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="shrink-0 font-heading text-[11px] font-bold uppercase tracking-wider text-[#C5A15A] hover:underline"
+                            className="shrink-0 font-body text-xs font-medium text-[#C5A15A] hover:text-[#E5C784] whitespace-nowrap"
                           >
-                            Open Pass ↗
+                            Open pass ↗
                           </a>
                         </li>
                       ))}
@@ -2610,32 +3294,31 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                   )}
                 </div>
 
-                {/* Email Delivery & Resend */}
-                <div className="border border-[#C5A15A]/25 bg-[#191816] p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <h3 className="font-heading text-xs font-bold uppercase tracking-[0.2em] text-[#C5A15A]">
-                        Pass Email Delivery
+                <div className="bel-frame p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="font-heading text-sm font-semibold text-[#F2E9D7]">
+                        Pass email delivery
                       </h3>
                       {selectedOrder.emailDeliveries.length === 0 ? (
                         <p className="mt-1 font-body text-xs text-[#A7A095]">
                           No email delivery attempts recorded yet.
                         </p>
                       ) : (
-                        <div className="mt-1 space-y-1 text-xs">
+                        <div className="mt-2 space-y-1.5 text-xs">
                           {selectedOrder.emailDeliveries.map((d, i) => (
-                            <div key={d.id ?? i} className="font-mono">
+                            <div key={d.id ?? i}>
                               <span
-                                className={`border px-1.5 py-0.5 text-[10px] uppercase ${statusBadgeClass(d.status)}`}
+                                className={`inline-flex items-center border px-1.5 py-0.5 text-[0.7rem] font-medium ${statusBadgeClass(d.status)}`}
                               >
-                                {d.status}
+                                {formatStatusLabel(d.status)}
                               </span>{' '}
-                              <span className="text-[#A7A095]">
-                                · {d.attempts} attempt(s)
-                                {d.providerId ? ` · id: ${d.providerId}` : ''}
+                              <span className="font-body text-[#A7A095] tabular-nums">
+                                {d.attempts} {d.attempts === 1 ? 'attempt' : 'attempts'}
+                                {d.providerId ? ` · ${d.providerId}` : ''}
                               </span>
                               {d.error && (
-                                <div className="mt-1 text-red-300">Error: {d.error}</div>
+                                <div className="mt-1 text-[#F2B5B0] break-words">Error: {d.error}</div>
                               )}
                             </div>
                           ))}
@@ -2647,17 +3330,16 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                       type="button"
                       disabled={resendingEmail || selectedOrder.tickets.length === 0}
                       onClick={() => void handleResendEmail()}
-                      className="shrink-0 bg-[#C5A15A] px-3.5 py-2 font-heading text-xs font-bold uppercase tracking-[0.16em] text-[#0B0B0A] hover:bg-[#F2E9D7] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                      className={primaryBtnClass}
                     >
-                      {resendingEmail ? 'Sending…' : 'RESEND EMAIL'}
+                      {resendingEmail ? 'Sending…' : 'Resend email'}
                     </button>
                   </div>
                 </div>
 
-                {/* Refund Section — enforces owner's fixed rule */}
-                <div className="border border-red-500/30 bg-[#191816] p-4 space-y-3">
-                  <h3 className="font-heading text-xs font-bold uppercase tracking-[0.2em] text-red-300">
-                    Refund Control
+                <div className="bel-frame bel-frame-crimson p-4 space-y-3">
+                  <h3 className="font-heading text-sm font-semibold text-[#F2B5B0]">
+                    Refund control
                   </h3>
 
                   {selectedOrder.tickets.length > 0 ? (
@@ -2665,12 +3347,12 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                       <button
                         type="button"
                         disabled
-                        className="w-full cursor-not-allowed border border-red-500/30 bg-red-950/20 py-2.5 font-heading text-xs font-bold uppercase tracking-[0.18em] text-red-300/60"
+                        className="w-full cursor-not-allowed border border-[#8B2424]/40 bg-[#4A1E1B]/25 py-2.5 font-body text-sm font-medium text-[#F2B5B0]/55"
                       >
-                        REFUND ORDER
+                        Refund order
                       </button>
-                      <p className="font-body text-xs text-amber-200">
-                        Tickets already issued — resend the email instead
+                      <p className="font-body text-xs text-[#F0C994] leading-[1.45]">
+                        Tickets already issued — resend the email instead.
                       </p>
                     </div>
                   ) : !selectedOrder.canRefund ? (
@@ -2678,37 +3360,36 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                       <button
                         type="button"
                         disabled
-                        className="w-full cursor-not-allowed border border-white/15 bg-white/5 py-2.5 font-heading text-xs font-bold uppercase tracking-[0.18em] text-[#A7A095]"
+                        className="w-full cursor-not-allowed border border-white/10 bg-white/[0.04] py-2.5 font-body text-sm font-medium text-[#A7A095]"
                       >
-                        REFUND ORDER
+                        Refund order
                       </button>
-                      <p className="font-body text-xs text-[#A7A095]">
+                      <p className="font-body text-xs text-[#A7A095] leading-[1.45]">
                         {selectedOrder.refundBlockedReason ?? 'This order is not eligible for refund.'}
                       </p>
                     </div>
                   ) : !showRefundPrompt ? (
-                    <div className="space-y-2">
-                      <p className="font-body text-xs text-[#A7A095]">
-                        Eligible for full Razorpay refund ({formatPaise(selectedOrder.amountPaise)}) —
-                        no tickets were issued.
+                    <div className="space-y-2.5">
+                      <p className="font-body text-xs text-[#A7A095] leading-[1.5]">
+                        Eligible for full Razorpay refund ({formatPaise(selectedOrder.amountPaise)}) — no tickets were issued.
                       </p>
                       <button
                         type="button"
                         onClick={() => setShowRefundPrompt(true)}
-                        className="w-full border border-red-500 bg-red-600/20 py-2.5 font-heading text-xs font-bold uppercase tracking-[0.18em] text-red-200 hover:bg-red-600 hover:text-white transition-colors cursor-pointer"
+                        className="bel-btn-crimson w-full py-2.5 font-body text-sm font-medium cursor-pointer"
                       >
-                        REFUND ORDER
+                        Refund order
                       </button>
                     </div>
                   ) : (
                     <form onSubmit={requestRefundExecution} className="space-y-3">
-                      <Field label="Reason for Refund (required, logged to audit trail)">
+                      <Field label="Reason for refund (required, logged to audit log)">
                         <textarea
                           required
                           rows={2}
                           value={refundReason}
                           onChange={(e) => setRefundReason(e.target.value)}
-                          placeholder="e.g. Payment captured after hold expired and tier sold out"
+                          placeholder="Payment captured after hold expired and tier sold out"
                           className={inputClass}
                         />
                       </Field>
@@ -2716,9 +3397,9 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                         <button
                           type="submit"
                           disabled={refunding}
-                          className="flex-1 bg-red-600 py-2 font-heading text-xs font-bold uppercase tracking-[0.18em] text-white hover:bg-red-500 disabled:opacity-50 cursor-pointer"
+                          className="flex-1 bg-[#8B2424] py-2 font-body text-sm font-medium text-white hover:bg-[#A62C2B] disabled:opacity-50 cursor-pointer"
                         >
-                          {refunding ? 'Processing…' : 'Continue to Confirm'}
+                          {refunding ? 'Processing…' : 'Continue to confirm'}
                         </button>
                         <button
                           type="button"
@@ -2726,7 +3407,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                             setShowRefundPrompt(false)
                             setRefundReason('')
                           }}
-                          className="border border-white/20 px-4 py-2 font-heading text-xs uppercase text-[#A7A095] cursor-pointer"
+                          className={secondaryBtnClass}
                         >
                           Cancel
                         </button>
@@ -2742,18 +3423,20 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
 
       {/* ── CONFIRMATION DIALOG ── */}
       {confirmDialog && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4">
-          <div className="w-full max-w-md border-2 border-[#C5A15A]/60 bg-[#191816] p-6 shadow-2xl">
-            <h3 className="font-heading text-base font-bold uppercase tracking-wider text-[#F2E9D7]">
+        <div className="bel-admin-shell fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-xs p-4">
+          <div className="bel-frame bel-frame-crimson bel-dialog-enter w-full max-w-md p-6 shadow-2xl">
+            <h3 className="font-heading text-lg font-semibold leading-[1.25] text-[#F2E9D7]">
               {confirmDialog.title}
             </h3>
-            <p className="mt-2 font-body text-sm text-[#A7A095]">{confirmDialog.message}</p>
-            <div className="mt-6 flex justify-end gap-3">
+            <p className="mt-2 font-body text-sm leading-[1.55] text-[#A7A095] text-pretty">
+              {confirmDialog.message}
+            </p>
+            <div className="mt-6 flex justify-end gap-2.5">
               <button
                 type="button"
                 disabled={confirmBusy}
                 onClick={() => setConfirmDialog(null)}
-                className="border border-white/20 px-4 py-2 font-heading text-xs font-bold uppercase tracking-wider text-[#A7A095] hover:text-[#F2E9D7] cursor-pointer"
+                className={secondaryBtnClass}
               >
                 Cancel
               </button>
@@ -2761,7 +3444,7 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
                 type="button"
                 disabled={confirmBusy}
                 onClick={() => void runConfirmAction()}
-                className="bg-red-600 px-4 py-2 font-heading text-xs font-bold uppercase tracking-wider text-white hover:bg-red-500 disabled:opacity-50 cursor-pointer"
+                className="bg-[#8B2424] px-4 py-2 font-body text-sm font-medium text-white hover:bg-[#A62C2B] disabled:opacity-50 cursor-pointer"
               >
                 {confirmBusy ? 'Working…' : confirmDialog.confirmLabel}
               </button>
@@ -2773,13 +3456,234 @@ export default function AdminPage({ onNavigateHome }: AdminPageProps) {
   )
 }
 
-const inputClass =
-  'w-full border border-[#C5A15A]/30 bg-[#0B0B0A] px-3 py-2 text-xs text-[#F2E9D7] placeholder:text-[#A7A095]/50 focus:border-[#C5A15A] focus:outline-none'
+/**
+ * Lightweight GPU fragment shader rendering slow-drifting obsidian arena smoke,
+ * warm antique-gold spotlight glow, and deep oxblood corner light behind the console.
+ * Respects prefers-reduced-motion and pauses when the tab is hidden.
+ */
+function ArenaShaderBackdrop() {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+
+    const gl = canvas.getContext('webgl', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      powerPreference: 'low-power',
+    })
+    if (!gl) return
+
+    const vertSrc = `
+      attribute vec2 a_pos;
+      void main() {
+        gl_Position = vec4(a_pos, 0.0, 1.0);
+      }
+    `
+
+    const fragSrc = `
+      precision mediump float;
+      uniform vec2 u_res;
+      uniform float u_time;
+
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+          mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += a * noise(p);
+          p *= 2.02;
+          a *= 0.5;
+        }
+        return v;
+      }
+
+      void main() {
+        vec2 uv = gl_FragCoord.xy / u_res.xy;
+        vec2 p = (gl_FragCoord.xy - 0.5 * u_res.xy) / min(u_res.x, u_res.y);
+
+        float t = u_time * 0.045;
+        float n1 = fbm(p * 1.6 + vec2(t, -t * 0.6));
+        float n2 = fbm(p * 2.4 - vec2(t * 0.5, t * 0.8) + n1 * 0.65);
+
+        vec3 baseBlack = vec3(0.027, 0.027, 0.024);
+        vec3 gold = vec3(0.773, 0.631, 0.353);
+        vec3 crimson = vec3(0.545, 0.141, 0.141);
+
+        // Top-left gold rig spotlight + bottom-right oxblood corner glow
+        float goldGlow = exp(-length(uv - vec2(0.14, 0.92)) * 2.2) * (0.55 + 0.45 * n2);
+        float redGlow = exp(-length(uv - vec2(0.88, 0.08)) * 2.15) * (0.50 + 0.50 * n1);
+        float centerHaze = exp(-length(uv - vec2(0.52, 0.52)) * 1.9) * n2;
+
+        vec3 col = baseBlack;
+        col += gold * goldGlow * 0.24;
+        col += crimson * redGlow * 0.28;
+        col += gold * centerHaze * 0.05;
+
+        // Subtle vignette to anchor focus on dashboard content
+        float vig = 1.0 - smoothstep(0.45, 1.28, length(p * vec2(0.78, 1.0)));
+        col *= mix(0.65, 1.0, vig);
+
+        // Fine static film grain prevents gradient banding
+        float grain = (hash(gl_FragCoord.xy + fract(u_time) * 17.0) - 0.5) * 0.02;
+        col = clamp(col + grain, 0.0, 1.0);
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `
+
+    const compile = (type: number, source: string) => {
+      const sh = gl.createShader(type)
+      if (!sh) return null
+      gl.shaderSource(sh, source)
+      gl.compileShader(sh)
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        gl.deleteShader(sh)
+        return null
+      }
+      return sh
+    }
+
+    const vs = compile(gl.VERTEX_SHADER, vertSrc)
+    const fs = compile(gl.FRAGMENT_SHADER, fragSrc)
+    if (!vs || !fs) return
+
+    const program = gl.createProgram()
+    if (!program) return
+    gl.attachShader(program, vs)
+    gl.attachShader(program, fs)
+    gl.linkProgram(program)
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return
+
+    const buf = gl.createBuffer()
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+      gl.STATIC_DRAW,
+    )
+
+    const posLoc = gl.getAttribLocation(program, 'a_pos')
+    const resLoc = gl.getUniformLocation(program, 'u_res')
+    const timeLoc = gl.getUniformLocation(program, 'u_time')
+
+    gl.useProgram(program)
+    gl.enableVertexAttribArray(posLoc)
+    gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0)
+
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    const resize = () => {
+      const scale = Math.min(window.devicePixelRatio || 1, 1.0) * 0.75
+      const w = Math.max(1, Math.floor(window.innerWidth * scale))
+      const h = Math.max(1, Math.floor(window.innerHeight * scale))
+      canvas.width = w
+      canvas.height = h
+      gl.viewport(0, 0, w, h)
+      gl.uniform2f(resLoc, w, h)
+    }
+
+    let rafId = 0
+    let running = true
+    const start = performance.now()
+
+    const drawFrame = (elapsedSec: number) => {
+      gl.uniform1f(timeLoc, elapsedSec)
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    }
+
+    const tick = (now: number) => {
+      if (!running || document.hidden) {
+        rafId = 0
+        return
+      }
+      drawFrame((now - start) / 1000)
+      rafId = requestAnimationFrame(tick)
+    }
+
+    const onVisibility = () => {
+      if (reduceMotion) return
+      if (!document.hidden && running && rafId === 0) {
+        rafId = requestAnimationFrame(tick)
+      }
+    }
+
+    resize()
+    drawFrame(0)
+    if (!reduceMotion) {
+      rafId = requestAnimationFrame(tick)
+    }
+
+    window.addEventListener('resize', resize, { passive: true })
+    document.addEventListener('visibilitychange', onVisibility)
+
+    return () => {
+      running = false
+      if (rafId) cancelAnimationFrame(rafId)
+      window.removeEventListener('resize', resize)
+      document.removeEventListener('visibilitychange', onVisibility)
+      gl.deleteBuffer(buf)
+      gl.deleteShader(vs)
+      gl.deleteShader(fs)
+      gl.deleteProgram(program)
+    }
+  }, [])
+
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 z-0"
+      style={{
+        background:
+          'radial-gradient(ellipse 65% 50% at 14% 8%, rgba(197,161,90,0.16), transparent 65%), radial-gradient(ellipse 60% 50% at 88% 92%, rgba(139,36,36,0.22), transparent 65%), #070706',
+      }}
+    >
+      <canvas ref={canvasRef} className="block h-full w-full" />
+    </div>
+  )
+}
+
+const inputClass =
+  'w-full border border-[#C5A15A]/28 bg-[#090807]/90 px-3 py-2 font-body text-base sm:text-sm text-[#F2E9D7] placeholder:text-[#A7A095]/50 focus:border-[#E5C784] focus:outline-none transition-colors'
+
+const primaryBtnClass =
+  'bel-btn-gold inline-flex items-center justify-center px-4 py-2 font-heading text-sm font-semibold tracking-[0.04em] whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer'
+
+const secondaryBtnClass =
+  'bel-btn-ghost inline-flex items-center justify-center px-3.5 py-2 font-body text-sm font-medium text-[#F2E9D7] whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer'
+
+function Field({
+  label,
+  htmlFor,
+  children,
+}: {
+  label: string
+  htmlFor?: string
+  children: React.ReactNode
+}) {
   return (
     <div>
-      <label className="mb-1 block font-heading text-[10px] font-bold uppercase tracking-[0.16em] text-[#C5A15A]">
+      <label
+        htmlFor={htmlFor}
+        className="mb-1.5 block font-body text-xs font-medium text-[#C5A15A]/90"
+      >
         {label}
       </label>
       {children}
@@ -2790,28 +3694,49 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 function KpiCard({
   label,
   value,
+  sub,
   accent,
 }: {
   label: string
   value: string
-  accent?: 'gold' | 'amber'
+  sub?: string
+  accent?: 'gold' | 'crimson'
 }) {
   return (
-    <div className="border border-[#C5A15A]/25 bg-[#191816] p-4">
-      <div className="font-heading text-[10px] font-bold uppercase tracking-[0.18em] text-[#A7A095]">
-        {label}
+    <div
+      className={`bel-frame bel-frame-hover p-4 sm:p-5 ${
+        accent === 'crimson' ? 'bel-frame-crimson' : ''
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="font-body text-xs font-medium text-[#A7A095]">{label}</div>
+        <span
+          aria-hidden="true"
+          className={`h-1.5 w-1.5 shrink-0 ${
+            accent === 'gold'
+              ? 'bg-[#C5A15A]'
+              : accent === 'crimson'
+                ? 'bg-[#C93B3B] bel-live-dot'
+                : 'bg-[#8C6B37]/60'
+          }`}
+        />
       </div>
       <div
-        className={`mt-2 font-mono text-2xl font-bold ${
+        className={`mt-2.5 bel-num font-heading text-2xl sm:text-[1.7rem] font-semibold leading-[1.1] tracking-[-0.025em] ${
           accent === 'gold'
-            ? 'text-[#C5A15A]'
-            : accent === 'amber'
-              ? 'text-amber-300'
+            ? 'text-[#E5C784]'
+            : accent === 'crimson'
+              ? 'text-[#F2B5B0]'
               : 'text-[#F2E9D7]'
         }`}
       >
         {value}
       </div>
+      {sub && (
+        <div className="mt-1.5 font-body text-xs text-[#A7A095] tabular-nums">
+          {sub}
+        </div>
+      )}
     </div>
   )
 }

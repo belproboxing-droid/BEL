@@ -38,15 +38,14 @@ function isTicketRoute(): boolean {
 }
 
 function extractTicketCode(): string {
-  const hash = window.location.hash
-  if (hash.startsWith('#/t/')) {
-    return decodeURIComponent(hash.slice(4).split(/[?#]/)[0] ?? '').trim().toUpperCase()
-  }
-  const path = window.location.pathname
-  if (path.startsWith('/t/')) {
+  const { hash, pathname } = window.location
+  const path = hash.startsWith('#/t/') ? hash.slice(1) : pathname
+  if (!path.startsWith('/t/')) return ''
+  try {
     return decodeURIComponent(path.slice(3).split(/[?#]/)[0] ?? '').trim().toUpperCase()
+  } catch {
+    return ''
   }
-  return ''
 }
 
 function resolveRoute(): AppRoute {
@@ -258,8 +257,15 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange)
   }, [route])
 
-  // Sync page title and meta description per active view
+  // Sync SEO metadata (title, description, robots, canonical, OG/Twitter) per active view
   useEffect(() => {
+    const isPrivateRoute =
+      route === 'ticket' ||
+      route === 'scan' ||
+      route === 'admin' ||
+      route === 'recover' ||
+      route === 'reset-password'
+
     const title =
       route === 'tickets'
         ? 'Official Event Tickets | Boxing Entertainment League (BEL)'
@@ -276,13 +282,31 @@ export default function App() {
                   : 'Boxing Entertainment League (BEL) | Official Website'
     const description =
       route === 'tickets'
-        ? 'Book official passes for Boxing Entertainment League (BEL) Season 1 events — Inauguration, New Year Party, Training Camp, 6-City Selection Tour, and Grand Finale.'
+        ? 'Book official passes for Boxing Entertainment League (BEL) Season 1 events — Inauguration, 6-City Selection Tour, and Grand Finale.'
         : "Boxing Entertainment League (BEL) is India's team-based professional boxing entertainment league featuring 6 city franchises across Tamil Nadu — Chennai Captains, Kovai Kings, Madurai Mavericks, Trichy Titans, Salem Soldiers, and Kumari Knights."
+    const canonicalUrl =
+      route === 'tickets'
+        ? 'https://www.belofficial.in/tickets'
+        : 'https://www.belofficial.in/'
 
     document.title = title
-    const descMeta = document.querySelector('meta[name="description"]')
-    if (descMeta) {
-      descMeta.setAttribute('content', description)
+
+    const setMeta = (selector: string, content: string) => {
+      const el = document.querySelector(selector)
+      if (el) el.setAttribute('content', content)
+    }
+
+    setMeta('meta[name="description"]', description)
+    setMeta('meta[name="robots"]', isPrivateRoute ? 'noindex, nofollow' : 'index, follow')
+    setMeta('meta[property="og:title"]', title)
+    setMeta('meta[property="og:description"]', description)
+    setMeta('meta[property="og:url"]', canonicalUrl)
+    setMeta('meta[name="twitter:title"]', title)
+    setMeta('meta[name="twitter:description"]', description)
+
+    const canonicalEl = document.querySelector('link[rel="canonical"]')
+    if (canonicalEl && !isPrivateRoute) {
+      canonicalEl.setAttribute('href', canonicalUrl)
     }
   }, [route])
 
@@ -294,7 +318,7 @@ export default function App() {
     if (window.innerWidth < 1024) return
 
     const lenis = new Lenis({
-      duration: 1.2,
+      duration: 0.95,
       easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
       orientation: 'vertical',
       smoothWheel: true,
@@ -306,7 +330,7 @@ export default function App() {
     lenis.on('scroll', ScrollTrigger.update)
     const tickerCb = (time: number) => lenis.raf(time * 1000)
     gsap.ticker.add(tickerCb)
-    gsap.ticker.lagSmoothing(0)
+    gsap.ticker.lagSmoothing(500, 33)
 
     return () => {
       gsap.ticker.remove(tickerCb)
@@ -374,8 +398,8 @@ export default function App() {
             <Tickets />
             <Sponsorship />
             <Contact />
+            <Footer />
           </main>
-          <Footer />
         </div>
       )}
     </>

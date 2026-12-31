@@ -6,12 +6,10 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useState,
   type CSSProperties,
   type ReactNode,
 } from "react";
 import {
-  motion,
   useMotionValue,
   useMotionValueEvent,
   useReducedMotion,
@@ -64,36 +62,30 @@ export function ScrollTypeSection({
     offset: ["start end", "start start"],
   });
 
-  // Soft spring smoothing for fluid, continuous character reveal
+  // Crisp spring smoothing so reveals settle promptly with minimal trailing work
   const smoothProgress = useSpring(scrollYProgress, {
-    damping: 32,
-    stiffness: 130,
-    mass: 0.25,
-    restDelta: 0.0001,
+    damping: 38,
+    stiffness: 220,
+    mass: 0.15,
+    restDelta: 0.004,
   });
 
   const isMobile = typeof window !== "undefined" && window.innerWidth < 1024;
   const skipAnimation = prefersReducedMotion || isMobile;
 
-  const sectionOpacity = useTransform(smoothProgress, [0, 0.08], [0.9, 1]);
-
   return (
     <ScrollProgressContext.Provider
       value={skipAnimation ? scrollYProgress : smoothProgress}
     >
-      <motion.section
+      <section
         ref={targetRef as React.RefObject<HTMLElement>}
         id={id}
         className={className}
         aria-label={ariaLabel}
-        style={{
-          ...style,
-          opacity: skipAnimation ? 1 : sectionOpacity,
-          willChange: skipAnimation ? style?.willChange : "opacity",
-        }}
+        style={style}
       >
         {children}
-      </motion.section>
+      </section>
     </ScrollProgressContext.Provider>
   );
 }
@@ -143,7 +135,7 @@ export function ScrollTypeText({
   const isMobile = typeof window !== "undefined" && window.innerWidth < 1024;
   const isBot =
     typeof navigator !== "undefined" &&
-    /Googlebot|bingbot|DuckDuckBot|Baiduspider|YandexBot|Slurp|facebookexternalhit|Twitterbot|LinkedInBot/i.test(
+    /Googlebot|bingbot|DuckDuckBot|Baiduspider|YandexBot|Slurp|facebookexternalhit|Twitterbot|LinkedInBot|GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-Web|anthropic-ai|PerplexityBot|Google-Extended|Applebot-Extended|CCBot|Bytespider/i.test(
       navigator.userAgent
     );
   const skipTyping = prefersReducedMotion || isMobile || isBot;
@@ -162,12 +154,27 @@ export function ScrollTypeText({
     { clamp: true }
   );
 
-  const getVisibleCount = () => {
-    if (skipTyping) return characters.length;
-    return Math.floor(typingProgress.get() * characters.length);
-  };
+  const visibleRef = useRef<HTMLSpanElement | null>(null);
+  const hiddenRef = useRef<HTMLSpanElement | null>(null);
+  const lastCountRef = useRef<number>(-1);
 
-  const [visibleCount, setVisibleCount] = useState(getVisibleCount);
+  const initialCount = skipTyping
+    ? characters.length
+    : Math.min(
+        characters.length,
+        Math.max(0, Math.floor(typingProgress.get() * characters.length))
+      );
+
+  const applyCount = (nextCount: number) => {
+    if (lastCountRef.current === nextCount) return;
+    lastCountRef.current = nextCount;
+    if (visibleRef.current) {
+      visibleRef.current.textContent = characters.slice(0, nextCount).join("");
+    }
+    if (hiddenRef.current) {
+      hiddenRef.current.textContent = characters.slice(nextCount).join("");
+    }
+  };
 
   useMotionValueEvent(typingProgress, "change", (latest) => {
     const nextCount = skipTyping
@@ -177,21 +184,35 @@ export function ScrollTypeText({
           Math.max(0, Math.floor(latest * characters.length))
         );
 
-    setVisibleCount((current) => (current === nextCount ? current : nextCount));
+    applyCount(nextCount);
   });
 
   useEffect(() => {
-    setVisibleCount(getVisibleCount());
-  }, [cleanText, characters.length, skipTyping, typingProgress]);
+    lastCountRef.current = -1;
+    const nextCount = skipTyping
+      ? characters.length
+      : Math.min(
+          characters.length,
+          Math.max(0, Math.floor(typingProgress.get() * characters.length))
+        );
+    lastCountRef.current = nextCount;
+    if (visibleRef.current) {
+      visibleRef.current.textContent = characters.slice(0, nextCount).join("");
+    }
+    if (hiddenRef.current) {
+      hiddenRef.current.textContent = characters.slice(nextCount).join("");
+    }
+  }, [cleanText, characters, skipTyping, typingProgress]);
 
   const Tag = as;
-  const visibleText = characters.slice(0, visibleCount).join("");
-  const hiddenText = characters.slice(visibleCount).join("");
+  const visibleText = characters.slice(0, initialCount).join("");
+  const hiddenText = characters.slice(initialCount).join("");
 
   return (
     <Tag className={className} aria-label={cleanText} style={style}>
-      <span>{visibleText}</span>
+      <span ref={visibleRef}>{visibleText}</span>
       <span
+        ref={hiddenRef}
         aria-hidden="true"
         style={{ opacity: 0, userSelect: "none", pointerEvents: "none" }}
       >

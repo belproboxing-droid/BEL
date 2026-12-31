@@ -6,7 +6,7 @@ do $$
 declare
   c_name text;
 begin
-  -- Drop any existing check constraint on orders.status that does not yet allow 'refund_pending'.
+  -- Replace only the BEL check constraint on orders.status that does not yet allow 'refund_pending'.
   for c_name in
     select con.conname
       from pg_constraint con
@@ -15,7 +15,7 @@ begin
      where nsp.nspname = current_schema()
        and rel.relname = 'orders'
        and con.contype = 'c'
-       and pg_get_constraintdef(con.oid) ilike '%status%'
+       and con.conname = 'orders_status_check'
        and pg_get_constraintdef(con.oid) not ilike '%refund_pending%'
   loop
     execute format('alter table orders drop constraint %I', c_name);

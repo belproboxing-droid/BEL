@@ -11,14 +11,17 @@
       content="Boxing Entertainment League (BEL) is India's team-based professional boxing entertainment league featuring 6 city franchises across Tamil Nadu — Chennai Captains, Kovai Kings, Madurai Mavericks, Trichy Titans, Salem Soldiers, and Kumari Knights."
     />
     <meta name="robots" content="index, follow" />
+    <meta name="author" content="Boxing Entertainment League (BEL)" />
     <meta name="theme-color" content="#0B0B0A" />
     <link rel="canonical" href="https://www.belofficial.in/" />
+    <link rel="manifest" href="/site.webmanifest" />
 
     <!-- Favicons (versioned to force Google Favicon crawler to drop old cache) -->
-    <link rel="icon" href="/favicon.ico?v=2" sizes="48x48" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=2" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png?v=2" />
-    <link rel="apple-touch-icon" sizes="192x192" href="/favicon-192.png?v=2" />
+    <link rel="icon" href="/favicon.ico?v=3" sizes="48x48" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png?v=3" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=3" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png?v=3" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/favicon-192.png?v=3" />
 
     <!-- Open Graph / Social -->
     <meta property="og:type" content="website" />
@@ -29,17 +32,22 @@
       content="India's team-based professional boxing entertainment league featuring 6 city franchises across Tamil Nadu. Official schedule, teams, selection trials, and event tickets."
     />
     <meta property="og:url" content="https://www.belofficial.in/" />
-    <meta property="og:image" content="https://www.belofficial.in/favicon-192.png?v=2" />
+    <meta property="og:image" content="https://www.belofficial.in/og-image.jpg?v=3" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Boxing Entertainment League (BEL) — two boxers fighting in a ring under spotlights" />
     <meta property="og:locale" content="en_IN" />
 
     <!-- Twitter Card -->
-    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Boxing Entertainment League (BEL) | Official Website" />
     <meta
       name="twitter:description"
       content="India's team-based professional boxing entertainment league featuring 6 city franchises across Tamil Nadu."
     />
-    <meta name="twitter:image" content="https://www.belofficial.in/favicon-192.png?v=2" />
+    <meta name="twitter:image" content="https://www.belofficial.in/og-image.jpg?v=3" />
+    <meta name="twitter:image:alt" content="Boxing Entertainment League (BEL) — two boxers fighting in a ring under spotlights" />
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -60,16 +68,38 @@
             "name": "Boxing Entertainment League",
             "alternateName": "BEL",
             "url": "https://www.belofficial.in/",
+            "image": "https://www.belofficial.in/og-image.jpg?v=3",
             "logo": {
               "@type": "ImageObject",
-              "url": "https://www.belofficial.in/favicon-192.png?v=2",
-              "width": 192,
-              "height": 192
+              "url": "https://www.belofficial.in/favicon-512.png?v=3",
+              "width": 512,
+              "height": 512
             },
             "description": "India's team-based professional boxing entertainment league featuring 6 city franchises across Tamil Nadu.",
             "sport": "Boxing",
+            "areaServed": [
+              { "@type": "State", "name": "Tamil Nadu" },
+              { "@type": "Country", "name": "India" }
+            ],
+            "founder": { "@id": "https://www.belofficial.in/#founder" },
+            "subOrganization": [
+              { "@id": "https://www.belofficial.in/#team-chennai-captains" },
+              { "@id": "https://www.belofficial.in/#team-kovai-kings" },
+              { "@id": "https://www.belofficial.in/#team-madurai-mavericks" },
+              { "@id": "https://www.belofficial.in/#team-trichy-titans" },
+              { "@id": "https://www.belofficial.in/#team-salem-soldiers" },
+              { "@id": "https://www.belofficial.in/#team-kumari-knights" }
+            ],
             "email": "boxingentertainmentleague@gmail.com",
             "telephone": "+91-81100-22211",
+            "contactPoint": {
+              "@type": "ContactPoint",
+              "contactType": "customer support",
+              "telephone": "+91-81100-22211",
+              "email": "boxingentertainmentleague@gmail.com",
+              "areaServed": "IN",
+              "availableLanguage": ["en", "ta"]
+            },
             "address": {
               "@type": "PostalAddress",
               "streetAddress": "T Nagar",
@@ -84,13 +114,252 @@
             ]
           },
           {
+            "@type": "Person",
+            "@id": "https://www.belofficial.in/#founder",
+            "name": "Dr. Balaji Srinivasan",
+            "jobTitle": "Founder & Legal Head",
+            "description": "Founder & Legal Head of Boxing Entertainment League (BEL) with over 20 years of experience in boxing and 5+ years in active legal practice. SGFI National Championship Bronze Medalist (2005).",
+            "affiliation": { "@id": "https://www.belofficial.in/#organization" }
+          },
+          {
             "@type": "WebSite",
             "@id": "https://www.belofficial.in/#website",
             "url": "https://www.belofficial.in/",
             "name": "Boxing Entertainment League (BEL)",
             "alternateName": "BEL Official Website",
-            "publisher": {
-              "@id": "https://www.belofficial.in/#organization"
+            "inLanguage": "en-IN",
+            "publisher": { "@id": "https://www.belofficial.in/#organization" }
+          },
+          {
+            "@type": "SportsTeam",
+            "@id": "https://www.belofficial.in/#team-chennai-captains",
+            "name": "Chennai Captains",
+            "sport": "Boxing",
+            "memberOf": { "@id": "https://www.belofficial.in/#organization" },
+            "location": { "@type": "City", "name": "Chennai" }
+          },
+          {
+            "@type": "SportsTeam",
+            "@id": "https://www.belofficial.in/#team-kovai-kings",
+            "name": "Kovai Kings",
+            "sport": "Boxing",
+            "memberOf": { "@id": "https://www.belofficial.in/#organization" },
+            "location": { "@type": "City", "name": "Coimbatore" }
+          },
+          {
+            "@type": "SportsTeam",
+            "@id": "https://www.belofficial.in/#team-madurai-mavericks",
+            "name": "Madurai Mavericks",
+            "sport": "Boxing",
+            "memberOf": { "@id": "https://www.belofficial.in/#organization" },
+            "location": { "@type": "City", "name": "Madurai" }
+          },
+          {
+            "@type": "SportsTeam",
+            "@id": "https://www.belofficial.in/#team-trichy-titans",
+            "name": "Trichy Titans",
+            "sport": "Boxing",
+            "memberOf": { "@id": "https://www.belofficial.in/#organization" },
+            "location": { "@type": "City", "name": "Trichy" }
+          },
+          {
+            "@type": "SportsTeam",
+            "@id": "https://www.belofficial.in/#team-salem-soldiers",
+            "name": "Salem Soldiers",
+            "sport": "Boxing",
+            "memberOf": { "@id": "https://www.belofficial.in/#organization" },
+            "location": { "@type": "City", "name": "Salem" }
+          },
+          {
+            "@type": "SportsTeam",
+            "@id": "https://www.belofficial.in/#team-kumari-knights",
+            "name": "Kumari Knights",
+            "sport": "Boxing",
+            "memberOf": { "@id": "https://www.belofficial.in/#organization" },
+            "location": { "@type": "City", "name": "Kanyakumari" }
+          },
+          {
+            "@type": "SportsEvent",
+            "name": "BEL Inauguration — Season 1",
+            "sport": "Boxing",
+            "startDate": "2027-02-06T19:00:00+05:30",
+            "eventStatus": "https://schema.org/EventScheduled",
+            "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+            "image": "https://www.belofficial.in/og-image.jpg",
+            "location": {
+              "@type": "Place",
+              "name": "YMCA, Chennai",
+              "address": { "@type": "PostalAddress", "addressLocality": "Chennai", "addressRegion": "Tamil Nadu", "addressCountry": "IN" }
+            },
+            "organizer": { "@id": "https://www.belofficial.in/#organization" },
+            "performer": { "@id": "https://www.belofficial.in/#organization" },
+            "offers": {
+              "@type": "Offer",
+              "url": "https://www.belofficial.in/tickets",
+              "price": "499",
+              "priceCurrency": "INR",
+              "availability": "https://schema.org/InStock"
+            }
+          },
+          {
+            "@type": "SportsEvent",
+            "name": "BEL Chennai Selection Tour",
+            "sport": "Boxing",
+            "startDate": "2027-03-06T18:00:00+05:30",
+            "eventStatus": "https://schema.org/EventScheduled",
+            "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+            "image": "https://www.belofficial.in/og-image.jpg",
+            "location": {
+              "@type": "Place",
+              "name": "YMCA, Chennai",
+              "address": { "@type": "PostalAddress", "addressLocality": "Chennai", "addressRegion": "Tamil Nadu", "addressCountry": "IN" }
+            },
+            "organizer": { "@id": "https://www.belofficial.in/#organization" },
+            "competitor": { "@id": "https://www.belofficial.in/#team-chennai-captains" },
+            "offers": {
+              "@type": "Offer",
+              "url": "https://www.belofficial.in/tickets",
+              "price": "499",
+              "priceCurrency": "INR",
+              "availability": "https://schema.org/InStock"
+            }
+          },
+          {
+            "@type": "SportsEvent",
+            "name": "BEL Coimbatore Selection Tour (Chennai)",
+            "sport": "Boxing",
+            "startDate": "2027-04-03T18:00:00+05:30",
+            "eventStatus": "https://schema.org/EventScheduled",
+            "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+            "image": "https://www.belofficial.in/og-image.jpg",
+            "location": {
+              "@type": "Place",
+              "name": "Chennai",
+              "address": { "@type": "PostalAddress", "addressLocality": "Chennai", "addressRegion": "Tamil Nadu", "addressCountry": "IN" }
+            },
+            "organizer": { "@id": "https://www.belofficial.in/#organization" },
+            "competitor": { "@id": "https://www.belofficial.in/#team-kovai-kings" },
+            "offers": {
+              "@type": "Offer",
+              "url": "https://www.belofficial.in/tickets",
+              "price": "499",
+              "priceCurrency": "INR",
+              "availability": "https://schema.org/InStock"
+            }
+          },
+          {
+            "@type": "SportsEvent",
+            "name": "BEL Madurai Selection Tour",
+            "sport": "Boxing",
+            "startDate": "2027-05-01T18:00:00+05:30",
+            "eventStatus": "https://schema.org/EventScheduled",
+            "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+            "image": "https://www.belofficial.in/og-image.jpg",
+            "location": {
+              "@type": "Place",
+              "name": "Anna Stadium, Madurai",
+              "address": { "@type": "PostalAddress", "addressLocality": "Madurai", "addressRegion": "Tamil Nadu", "addressCountry": "IN" }
+            },
+            "organizer": { "@id": "https://www.belofficial.in/#organization" },
+            "competitor": { "@id": "https://www.belofficial.in/#team-madurai-mavericks" },
+            "offers": {
+              "@type": "Offer",
+              "url": "https://www.belofficial.in/tickets",
+              "price": "499",
+              "priceCurrency": "INR",
+              "availability": "https://schema.org/InStock"
+            }
+          },
+          {
+            "@type": "SportsEvent",
+            "name": "BEL Trichy Selection Tour",
+            "sport": "Boxing",
+            "startDate": "2027-06-12T18:00:00+05:30",
+            "eventStatus": "https://schema.org/EventScheduled",
+            "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+            "image": "https://www.belofficial.in/og-image.jpg",
+            "location": {
+              "@type": "Place",
+              "name": "YMCA, Trichy",
+              "address": { "@type": "PostalAddress", "addressLocality": "Trichy", "addressRegion": "Tamil Nadu", "addressCountry": "IN" }
+            },
+            "organizer": { "@id": "https://www.belofficial.in/#organization" },
+            "competitor": { "@id": "https://www.belofficial.in/#team-trichy-titans" },
+            "offers": {
+              "@type": "Offer",
+              "url": "https://www.belofficial.in/tickets",
+              "price": "499",
+              "priceCurrency": "INR",
+              "availability": "https://schema.org/InStock"
+            }
+          },
+          {
+            "@type": "SportsEvent",
+            "name": "BEL Salem Selection Tour",
+            "sport": "Boxing",
+            "startDate": "2027-07-03T18:00:00+05:30",
+            "eventStatus": "https://schema.org/EventScheduled",
+            "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+            "image": "https://www.belofficial.in/og-image.jpg",
+            "location": {
+              "@type": "Place",
+              "name": "Mahatma Gandhi Stadium, Salem",
+              "address": { "@type": "PostalAddress", "addressLocality": "Salem", "addressRegion": "Tamil Nadu", "addressCountry": "IN" }
+            },
+            "organizer": { "@id": "https://www.belofficial.in/#organization" },
+            "competitor": { "@id": "https://www.belofficial.in/#team-salem-soldiers" },
+            "offers": {
+              "@type": "Offer",
+              "url": "https://www.belofficial.in/tickets",
+              "price": "499",
+              "priceCurrency": "INR",
+              "availability": "https://schema.org/InStock"
+            }
+          },
+          {
+            "@type": "SportsEvent",
+            "name": "BEL Kanyakumari Selection Tour",
+            "sport": "Boxing",
+            "startDate": "2027-07-24T18:00:00+05:30",
+            "eventStatus": "https://schema.org/EventScheduled",
+            "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+            "image": "https://www.belofficial.in/og-image.jpg",
+            "location": {
+              "@type": "Place",
+              "name": "Anna Stadium, Nagercoil, Kanyakumari",
+              "address": { "@type": "PostalAddress", "addressLocality": "Kanyakumari", "addressRegion": "Tamil Nadu", "addressCountry": "IN" }
+            },
+            "organizer": { "@id": "https://www.belofficial.in/#organization" },
+            "competitor": { "@id": "https://www.belofficial.in/#team-kumari-knights" },
+            "offers": {
+              "@type": "Offer",
+              "url": "https://www.belofficial.in/tickets",
+              "price": "499",
+              "priceCurrency": "INR",
+              "availability": "https://schema.org/InStock"
+            }
+          },
+          {
+            "@type": "SportsEvent",
+            "name": "BEL Season 1 Grand Finale",
+            "sport": "Boxing",
+            "startDate": "2027-08-15T19:00:00+05:30",
+            "eventStatus": "https://schema.org/EventScheduled",
+            "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+            "image": "https://www.belofficial.in/og-image.jpg",
+            "location": {
+              "@type": "Place",
+              "name": "Jawaharlal Nehru Indoor Stadium, Chennai",
+              "address": { "@type": "PostalAddress", "addressLocality": "Chennai", "addressRegion": "Tamil Nadu", "addressCountry": "IN" }
+            },
+            "organizer": { "@id": "https://www.belofficial.in/#organization" },
+            "performer": { "@id": "https://www.belofficial.in/#organization" },
+            "offers": {
+              "@type": "Offer",
+              "url": "https://www.belofficial.in/tickets",
+              "price": "999",
+              "priceCurrency": "INR",
+              "availability": "https://schema.org/InStock"
             }
           }
         ]
@@ -99,6 +368,30 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <main>
+        <h1>Boxing Entertainment League (BEL) — Official Website</h1>
+        <p>India's team-based professional boxing entertainment league featuring 6 city franchises across Tamil Nadu.</p>
+        <h2>6 City Franchises</h2>
+        <ul>
+          <li>Chennai Captains</li>
+          <li>Kovai Kings</li>
+          <li>Madurai Mavericks</li>
+          <li>Trichy Titans</li>
+          <li>Salem Soldiers</li>
+          <li>Kumari Knights</li>
+        </ul>
+        <h2>Season 1 Events &amp; Passes</h2>
+        <ul>
+          <li>BEL Inauguration — Feb 06, 2027 · YMCA, Chennai (₹499)</li>
+          <li>Selection Tour — Mar 06 to Jul 24, 2027 across Chennai, Coimbatore (held in Chennai), Madurai, Trichy, Salem, and Kanyakumari (₹499)</li>
+          <li>Grand Finale — Aug 15, 2027 · Jawaharlal Nehru Indoor Stadium, Chennai (₹999)</li>
+        </ul>
+        <p>Founder &amp; Legal Head: Dr. Balaji Srinivasan.</p>
+        <p>Contact: +91 81100 22211 · boxingentertainmentleague@gmail.com · T Nagar, Chennai 600017.</p>
+        <p><a href="https://www.belofficial.in/tickets">Book Official Event Passes</a></p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

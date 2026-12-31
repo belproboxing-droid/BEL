@@ -8,12 +8,16 @@ import { sendTransactionalEmail, type TransactionalEmailInput, type Transactiona
 
 const PHONE_REGEX = /^[6-9]\d{9}$/
 
+const EmailField = z.string().trim().toLowerCase().email().max(160)
+
 const RequestOtpBody = z.object({
   phone: z.string().trim().regex(PHONE_REGEX, 'Enter a valid 10-digit Indian mobile number'),
+  email: EmailField,
 })
 
 const VerifyOtpBody = z.object({
   phone: z.string().trim().regex(PHONE_REGEX),
+  email: EmailField,
   otp: z.string().trim().regex(/^\d{6}$/),
 })
 
@@ -23,7 +27,7 @@ const MAX_VERIFY_ATTEMPTS = 5
 const GENERIC_REQUEST_RESPONSE = {
   ok: true,
   message:
-    'If passes exist for this mobile number, a 6-digit verification code has been sent to the email address used during booking.',
+    'If passes exist for this mobile number and email, a 6-digit verification code has been sent to that email address.',
 } as const
 
 const GENERIC_INVALID_OTP_MESSAGE = 'Invalid or expired verification code. Please check your email or request a new code.'
@@ -35,13 +39,13 @@ export interface RecoverRouteDeps {
   publicAppUrl?: string
 }
 
-function hashOtp(phone: string, otp: string): string {
+function hashOtp(phone: string, email: string, otp: string): string {
   const salt = randomBytes(16).toString('hex')
-  const digest = createHmac('sha256', salt).update(`${phone}:${otp}`).digest('hex')
+  const digest = createHmac('sha256', salt).update(`${phone}:${email}:${otp}`).digest('hex')
   return `${salt}:${digest}`
 }
 
-function verifyOtpHash(phone: string, otp: string, storedHash: string): boolean {
+function verifyOtpHash(phone: string, email: string, otp: string, storedHash: string): boolean {
   const parts = storedHash.split(':')
   if (parts.length !== 2) return false
   const [salt, expectedHex] = parts
@@ -49,7 +53,7 @@ function verifyOtpHash(phone: string, otp: string, storedHash: string): boolean 
   if (!/^[0-9a-f]+$/i.test(expectedHex)) return false
 
   const expected = Buffer.from(expectedHex, 'hex')
-  const actual = createHmac('sha256', salt).update(`${phone}:${otp}`).digest()
+  const actual = createHmac('sha256', salt).update(`${phone}:${email}:${otp}`).digest()
   if (actual.length !== expected.length) return false
   return timingSafeEqual(actual, expected)
 }
@@ -76,27 +80,30 @@ export const recoverRoutes: FastifyPluginAsync<RecoverRouteDeps> = async (app, o
         })
       }
 
-      const { phone } = parsed.data
+      const { phone, email } = parsed.data
       reply.header('cache-control', 'no-store')
 
       // Enforce max 3 OTP requests per phone per hour without leaking whether the phone exists.
       const rateCheck = await db.query<{ cnt: number }>(
         `select count(*)::int as cnt
            from recovery_otps
-          where phone = $1
+          where (phone = $1 or email = $2)
             and created_at > now() - interval '1 hour'`,
-        [phone],
+        [phone, email],
       )
       if ((rateCheck.rows[0]?.cnt ?? 0) >= MAX_REQUESTS_PER_HOUR) {
         return reply.code(200).send(GENERIC_REQUEST_RESPONSE)
       }
 
+      // OTP is bound to the (phone, email) pair so a third party who merely
+      // reuses someone's phone number at checkout cannot receive their code.
       const emailRows = await db.query<{ email: string }>(
         `select distinct lower(trim(buyer_email)) as email
            from orders
           where buyer_phone = $1
+            and lower(trim(buyer_email)) = $2
             and status = 'paid'`,
-        [phone],
+        [phone, email],
       )
       const emails = emailRows.rows.map((r) => r.email).filter(Boolean)
       if (emails.length === 0) {
@@ -104,12 +111,12 @@ export const recoverRoutes: FastifyPluginAsync<RecoverRouteDeps> = async (app, o
       }
 
       const otp = generateOtp()
-      const codeHash = hashOtp(phone, otp)
+      const codeHash = hashOtp(phone, email, otp)
 
       await db.query(
-        `insert into recovery_otps (phone, code_hash, expires_at)
-         values ($1, $2, now() + interval '10 minutes')`,
-        [phone, codeHash],
+        `insert into recovery_otps (phone, email, code_hash, expires_at)
+         values ($1, $2, $3, now() + interval '10 minutes')`,
+        [phone, email, codeHash],
       )
 
       const subject = 'Your BEL Pass Recovery Code'
@@ -175,7 +182,7 @@ export const recoverRoutes: FastifyPluginAsync<RecoverRouteDeps> = async (app, o
         })
       }
 
-      const { phone, otp } = parsed.data
+      const { phone, email, otp } = parsed.data
 
       const otpResult = await db.query<{
         id: string
@@ -185,11 +192,12 @@ export const recoverRoutes: FastifyPluginAsync<RecoverRouteDeps> = async (app, o
         `select id, code_hash, attempts
            from recovery_otps
           where phone = $1
+            and email = $2
             and consumed_at is null
             and expires_at > now()
           order by created_at desc
           limit 1`,
-        [phone],
+        [phone, email],
       )
 
       const otpRow = otpResult.rows[0]
@@ -200,14 +208,27 @@ export const recoverRoutes: FastifyPluginAsync<RecoverRouteDeps> = async (app, o
         })
       }
 
-      const matches = verifyOtpHash(phone, otp, otpRow.code_hash)
+      // Atomically claim one attempt BEFORE comparing, so parallel guesses
+      // cannot exceed MAX_VERIFY_ATTEMPTS (no read-then-write race).
+      const claimed = await db.query<{ id: string }>(
+        `update recovery_otps
+            set attempts = attempts + 1
+          where id = $1
+            and consumed_at is null
+            and expires_at > now()
+            and attempts < $2
+         returning id`,
+        [otpRow.id, MAX_VERIFY_ATTEMPTS],
+      )
+      if (claimed.rowCount === 0) {
+        return reply.code(400).send({
+          error: 'INVALID_OR_EXPIRED_OTP',
+          message: GENERIC_INVALID_OTP_MESSAGE,
+        })
+      }
+
+      const matches = verifyOtpHash(phone, email, otp, otpRow.code_hash)
       if (!matches) {
-        await db.query(
-          `update recovery_otps
-              set attempts = attempts + 1
-            where id = $1`,
-          [otpRow.id],
-        )
         return reply.code(400).send({
           error: 'INVALID_OR_EXPIRED_OTP',
           message: GENERIC_INVALID_OTP_MESSAGE,
@@ -221,9 +242,8 @@ export const recoverRoutes: FastifyPluginAsync<RecoverRouteDeps> = async (app, o
           where id = $1
             and consumed_at is null
             and expires_at > now()
-            and attempts < $2
          returning id`,
-        [otpRow.id, MAX_VERIFY_ATTEMPTS],
+        [otpRow.id],
       )
       if (consumed.rowCount === 0) {
         return reply.code(400).send({
@@ -249,9 +269,10 @@ export const recoverRoutes: FastifyPluginAsync<RecoverRouteDeps> = async (app, o
            join ticket_types tt on tt.id = t.ticket_type_id
            join events e on e.id = tt.event_id
           where o.buyer_phone = $1
+            and lower(trim(o.buyer_email)) = $2
             and o.status = 'paid'
           order by e.starts_at asc, t.created_at asc`,
-        [phone],
+        [phone, email],
       )
 
       return {
